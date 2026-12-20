@@ -1,3 +1,5 @@
+import { ptImport } from './pt-import';
+
 export const pt = {
   'app.name': 'Expense Tracker',
   'nav.register': 'Registo',
@@ -85,6 +87,7 @@ export const pt = {
   'voice.listening': 'A ouvir…',
   'voice.denied': 'Sem permissão de microfone. O ditado foi desativado.',
   'voice.error': 'O ditado não funcionou. Tenta outra vez.',
+  ...ptImport,
 } as const;
 
 export type Dict = Record<keyof typeof pt, string>;

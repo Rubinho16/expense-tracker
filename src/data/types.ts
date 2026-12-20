@@ -18,6 +18,8 @@ export interface Classification {
 export interface Transaction {
   id: string;
   date: ISODate;
+  /** Só CSV: data de conclusão no banco (pode ser o dia seguinte ou null se ainda pendente). */
+  completedDate?: ISODate | null;
   /** Na moeda original. Negativo = despesa, positivo = entrada (ou reembolso). */
   amount: number;
   currency: string; // ISO 4217
@@ -67,12 +69,16 @@ export interface ImportProfile {
   encoding: string;
   dateFormat: string;
   decimalSep: '.' | ',';
+  /** Os valores de columnMap são nomes de colunas do cabeçalho do CSV. */
   columnMap: {
+    /** Coluna da data da transação (no Revolut: "Started Date"). */
     date: string;
-    startedDate?: string;
+    /** Coluna da data de conclusão, só guardada em `Transaction.completedDate`. */
+    completedDate?: string;
     amount: string;
     fee?: string;
-    currency: string;
+    /** Vazio se o CSV não tiver moeda: usa options.defaultCurrency. */
+    currency?: string;
     description: string;
     type?: string;
     state?: string;
@@ -82,6 +88,7 @@ export interface ImportProfile {
     ignoreStates: string[];
     transferTypes: string[];
     feeHandling: 'separate-expense' | 'ignore';
+    defaultCurrency?: string;
   };
   updatedAt: ISODateTime;
 }
@@ -117,5 +124,76 @@ export interface Settings {
   onboardingDone: boolean;
 }
 
-export const SCHEMA_VERSION = 1;
+/* ───────────── Rascunho de importação (não faz parte do backup) ───────────── */
+
+export interface DraftReason {
+  /** Chave i18n (reason.*). */
+  key: string;
+  params?: Record<string, string | number>;
+  /** Para mostrar o nome da categoria no motivo. */
+  categoryId?: string | null;
+}
+
+export interface DraftRow {
+  id: string;
+  /** Número da linha de dados no ficheiro (1 = primeira depois do cabeçalho). */
+  line: number;
+  /** Como a linha foi detetada. `included` é a escolha atual do utilizador. */
+  origin: 'ok' | 'ignored' | 'duplicate';
+  included: boolean;
+  isFee: boolean;
+  date: ISODate;
+  completedDate: ISODate | null;
+  description: string;
+  merchant: string;
+  amount: number;
+  fee: number;
+  currency: string;
+  amountBase: number;
+  fxRate: number;
+  fxRateDate: ISODate;
+  fxPending: boolean;
+  typeRaw: string | null;
+  state: string | null;
+  type: TxType;
+  typeForced: boolean;
+  typeTouched: boolean;
+  categoryId: string | null;
+  /** Categoria sugerida originalmente pelo motor (para detetar correções). */
+  suggestedCategoryId: string | null;
+  confidence: number;
+  level: ConfidenceLevel;
+  reason: DraftReason;
+  hash: string;
+  possibleManualDuplicateId: string | null;
+}
+
+export interface DraftError {
+  line: number;
+  reason: 'columns' | 'date' | 'amount' | 'currency';
+  raw: string;
+}
+
+export interface BalanceWarning {
+  currency: string;
+  fromLine: number;
+  toLine: number;
+  fromDate: ISODate;
+  toDate: ISODate;
+}
+
+export interface ImportDraft {
+  /** Só existe um rascunho de cada vez. */
+  id: 'current';
+  fileName: string;
+  profileId: string;
+  profile: ImportProfile;
+  createdAt: ISODateTime;
+  totalLines: number;
+  rows: DraftRow[];
+  errors: DraftError[];
+  warnings: BalanceWarning[];
+}
+
+export const SCHEMA_VERSION = 2;
 

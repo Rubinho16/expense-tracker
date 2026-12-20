@@ -2,7 +2,7 @@
 // Usa o Chrome instalado (sem descarregar browsers).
 import { chromium } from 'playwright-core';
 
-const URL = process.env.URL ?? 'http://localhost:4173/';
+const APP = process.env.APP_URL ?? 'http://localhost:4173/';
 const CHROME = process.env.CHROME ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 
 const browser = await chromium.launch({ executablePath: CHROME, headless: true });
@@ -17,7 +17,7 @@ const ok = (cond, msg) => {
   console.log((cond ? 'ok   ' : 'FAIL ') + msg);
 };
 
-await page.goto(URL);
+await page.goto(APP);
 await page.waitForSelector('text=Vamos criar as tuas categorias');
 ok(true, 'ecrã de primeiro arranque');
 

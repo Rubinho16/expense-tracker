@@ -5,6 +5,8 @@ import { CategoriesScreen } from './CategoriesScreen';
 import { SettingsScreen } from './SettingsScreen';
 import { TransactionsScreen } from './TransactionsScreen';
 import { TransactionForm } from './TransactionForm';
+import { ImportScreen } from './ImportScreen';
+import { RulesScreen } from './RulesScreen';
 
 function AnalysisScreen() {
   return (
@@ -46,12 +48,14 @@ export function App() {
   if (!ready || !settings) return <div class="splash">{t('common.loading')}</div>;
   if (!settings.onboardingDone && categories.length === 0) return <Onboarding />;
 
-  const isForm = route === '/new' || route.startsWith('/edit/');
+  const isForm = route === '/new' || route.startsWith('/edit/') || route === '/import';
   const inAnalysis = route === '/analysis';
 
   let screen;
   if (route === '/new') screen = <TransactionForm key="new" />;
   else if (route.startsWith('/edit/')) screen = <TransactionForm key={route} editId={route.slice('/edit/'.length)} />;
+  else if (route === '/import') screen = <ImportScreen />;
+  else if (route === '/rules') screen = <RulesScreen />;
   else if (route === '/categories') screen = <CategoriesScreen />;
   else if (route === '/settings') screen = <SettingsScreen />;
   else if (inAnalysis) screen = <AnalysisScreen />;

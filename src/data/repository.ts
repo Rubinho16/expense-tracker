@@ -9,6 +9,8 @@ import {
   type Category,
   type CategoryRule,
   type FxRate,
+  type ImportDraft,
+  type ImportProfile,
   type ISODate,
   type Language,
   type Settings,
@@ -171,7 +173,33 @@ export async function deleteCategory(id: string, moveToId: string | null): Promi
   });
 }
 
+/* ───────────── Regras aprendidas ───────────── */
+
 export const listRules = (): Promise<CategoryRule[]> => db.rules.toArray();
+
+export async function updateRule(id: string, patch: Partial<Pick<CategoryRule, 'categoryId' | 'type'>>): Promise<void> {
+  await db.rules.update(id, { ...patch, updatedAt: nowIso() });
+}
+
+export const deleteRule = (id: string) => db.rules.delete(id);
+
+/* ───────────── Importação de CSV ───────────── */
+
+export const listProfiles = (): Promise<ImportProfile[]> => db.profiles.toArray();
+export const saveProfile = (p: ImportProfile) => db.profiles.put(p);
+
+export const getDraft = (): Promise<ImportDraft | undefined> => db.drafts.get('current');
+export const saveDraft = (d: ImportDraft) => db.drafts.put(d);
+export const deleteDraft = () => db.drafts.delete('current');
+
+/** Hashes (de entre os dados) que já existem na base. */
+export async function findExistingHashes(hashes: string[]): Promise<Set<string>> {
+  if (!hashes.length) return new Set();
+  const rows = await db.transactions.where('importHash').anyOf(hashes).toArray();
+  return new Set(rows.map((r) => r.importHash as string));
+}
+
+export const listManualTransactions = (): Promise<Transaction[]> => db.transactions.where('source').equals('manual').toArray();
 
 /* ───────────── Definições ───────────── */
 

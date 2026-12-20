@@ -1,4 +1,5 @@
 import type { Dict } from './pt';
+import { enImport } from './en-import';
 
 export const en: Dict = {
   'app.name': 'Expense Tracker',
@@ -87,4 +88,5 @@ export const en: Dict = {
   'voice.listening': 'Listening…',
   'voice.denied': 'Microphone permission denied. Dictation was turned off.',
   'voice.error': "Dictation didn't work. Try again.",
+  ...enImport,
 };

@@ -1,7 +1,12 @@
 # Modelo de dados
 
 Contrato entre o Módulo 1 (Registo) e o Módulo 2 (Análise). Fonte de verdade em código: `src/data/types.ts`.
-Esquema atual: **versão 1** (`SCHEMA_VERSION`).
+Esquema atual: **versão 2** (`SCHEMA_VERSION`).
+
+| Versão | Alteração |
+|---|---|
+| 1 | Transações, categorias, regras, perfis, lotes, taxas, definições |
+| 2 | Tabela `drafts` (rascunho da importação de CSV). Campo opcional `Transaction.completedDate` |
 
 ## Regras de estabilidade
 - Alterar um campo ou tabela exige: nova `this.version(n)` em `src/data/db.ts` (nunca editar versões antigas), função `upgrade`, atualizar `SCHEMA_VERSION`, atualizar este documento e adicionar teste de migração.
@@ -20,7 +25,8 @@ Esquema atual: **versão 1** (`SCHEMA_VERSION`).
 | Campo | Tipo | Notas |
 |---|---|---|
 | id | string | UUID |
-| date | string | `YYYY-MM-DD`. No CSV Revolut é a data de `Started Date` |
+| date | string | `YYYY-MM-DD`. No CSV Revolut é a data de `Started Date` (nunca `Completed Date`, que muda despesas de mês) |
+| completedDate | string \| null (opcional) | Só CSV: data de conclusão no banco. Nunca usar para agrupar por mês |
 | amount | number | Moeda original, com sinal |
 | currency | string | ISO 4217 |
 | amountBase | number | EUR |
@@ -43,6 +49,23 @@ Esquema atual: **versão 1** (`SCHEMA_VERSION`).
 
 ### ImportProfile (`profiles`)
 `{ id, name, headerSignature, delimiter, encoding, dateFormat, decimalSep, columnMap, options, updatedAt }`
+
+- `headerSignature`: cabeçalho normalizado (sem BOM, minúsculas, colunas unidas por `|`). Identifica o perfil automaticamente.
+- `columnMap`: nomes das colunas do CSV para `date`, `completedDate?`, `amount`, `fee?`, `currency?`, `description`, `type?`, `state?`, `balance?`.
+- `options`: `ignoreStates` (estados que vão para "Ignoradas"), `transferTypes` (valores de `Type` que são sempre transferência), `feeHandling`, `defaultCurrency?` (se o CSV não tem coluna de moeda).
+- O perfil Revolut é pré-configurado no código (`REVOLUT_PROFILE`, id `revolut`) e é gravado na base na primeira importação.
+
+### ImportDraft (`drafts`, não entra no backup)
+Rascunho da importação em curso (um só, id `current`). Guarda as linhas já classificadas, erros e avisos de saldo até o utilizador aceitar ou cancelar. Nada disto é visível ao Módulo 2.
+
+## Importação de CSV: regras que o Módulo 2 deve conhecer
+
+- **Duplicados:** `Transaction.importHash` = SHA-256 de `Started Date + Amount + Fee + Currency + Description + Balance` (texto tal como vem no CSV). Linhas idênticas no mesmo ficheiro recebem sufixo `#n`. A comissão tem hash próprio (`<hash>|fee`).
+- **Comissões:** `Fee > 0` gera uma transação separada (`merchant = "COMISSAO"`, descrição "Comissão: …").
+- **Tipos:** `Card Payment`, `Transfer −` = `expense`. `Transfer +` = `income`. `Card Refund` = `expense` com montante positivo (reembolso, abate ao total da categoria). `Topup` e `Exchange` = `transfer`.
+- **Somas:** para totais de despesa, somar `amountBase` das transações `type = "expense"` (os reembolsos já vêm com sinal positivo). `transfer` não conta como despesa nem receita.
+- **`classification.reason`:** texto legível no idioma usado no momento da importação.
+- **Regras (`CategoryRule`):** `confirmations` sobe a cada linha aceite com a mesma categoria. Ao mudar de categoria, `categoryId` passa para a nova, `confirmations` volta a 1 e `corrections` sobe. `categoryId` pode ser `null` quando só o tipo (transferência) foi aprendido.
 
 ### ImportBatch (`batches`)
 `{ id, fileName, profileId, importedAt, counts{ total, imported, duplicates, ignored, errors } }`

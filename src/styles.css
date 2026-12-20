@@ -174,3 +174,66 @@ input[type='search'], input[type='date'] {
   background: #1e293b; color: #f1f5f9; padding: 12px 16px; border-radius: var(--radius); box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
 }
 .toast button { background: none; border: 0; color: #5eead4; font: inherit; font-weight: 700; min-height: 36px; cursor: pointer; }
+
+/* ---- Bloco 3: importacao e validacao ---- */
+.screen.wide { max-width: 1100px; }
+.import-btn { width: 100%; margin-bottom: 12px; }
+.pending { display: flex; flex-direction: column; gap: 6px; border-color: var(--primary); }
+.row-actions { flex-direction: row; }
+.table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.preview { border-collapse: collapse; font-size: .8rem; }
+.preview th, .preview td { border: 1px solid var(--border); padding: 4px 8px; white-space: nowrap; text-align: left; }
+.mono { font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
+.err-row { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.seg { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.counters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.counter {
+  min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); font: inherit; color: inherit; cursor: pointer;
+}
+.counter.active { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, var(--surface)); font-weight: 600; }
+.warn { background: #fef3c7; color: #78350f; padding: 8px 12px; border-radius: var(--radius); margin: 0 0 8px; font-size: .9rem; }
+.bulkbar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: sticky; top: 0; z-index: 5;
+  background: var(--surface); border: 1px solid var(--primary); padding: 8px 10px; border-radius: var(--radius); margin-bottom: 8px;
+}
+.selectall { margin: 4px 0 8px; font-size: .9rem; color: var(--muted); }
+
+.vlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vrow {
+  display: grid; grid-template-columns: 28px 1fr auto; grid-template-areas: 'chk desc amt' 'chk date date' 'chk pills pills' 'rsn rsn rsn';
+  gap: 4px 10px; align-items: start; padding: 10px; background: var(--surface);
+  border: 1px solid var(--border); border-left: 5px solid var(--border); border-radius: var(--radius);
+}
+.vrow.lv-high { border-left-color: #16a34a; }
+.vrow.lv-medium { border-left-color: #eab308; background: color-mix(in srgb, #eab308 8%, var(--surface)); }
+.vrow.lv-low { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
+.vrow.off { opacity: .6; }
+.v-check { grid-area: chk; width: 20px; height: 20px; margin-top: 2px; }
+.v-date { grid-area: date; font-size: .85rem; color: var(--muted); }
+.v-desc { grid-area: desc; display: flex; flex-direction: column; min-width: 0; }
+.v-title { overflow-wrap: anywhere; }
+.v-amount { grid-area: amt; display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v-pills { grid-area: pills; display: flex; flex-wrap: wrap; gap: 6px; }
+.v-reason { grid-area: rsn; font-size: .85rem; color: var(--muted); background: color-mix(in srgb, var(--muted) 10%, transparent); padding: 6px 10px; border-radius: 8px; }
+.pill {
+  min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); font: inherit; font-size: .9rem; color: inherit; cursor: pointer;
+}
+.pill.missing { border-color: var(--danger); color: var(--danger); font-weight: 600; }
+.badge.warnb { display: inline-block; align-self: flex-start; margin-top: 2px; background: #fef3c7; color: #78350f; padding: 2px 8px; border-radius: 999px; font-size: .75rem; }
+
+.vfooter {
+  position: sticky; bottom: 0; z-index: 6; display: flex; justify-content: space-between; align-items: flex-end; gap: 12px;
+  background: var(--bg); border-top: 1px solid var(--border); margin-top: 16px;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+}
+.vaccept { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+
+@media (min-width: 900px) {
+  .vrow { grid-template-columns: 28px 100px minmax(0, 1fr) 150px 110px 210px 110px auto; grid-template-areas: none; align-items: center; }
+  .v-check, .v-date, .v-desc, .v-amount, .v-pills, .v-reason { grid-area: auto; }
+  .v-pills { display: contents; }
+  .v-reason { grid-column: 1 / -1; }
+}

@@ -4,6 +4,7 @@ import type {
   CategoryRule,
   FxRate,
   ImportBatch,
+  ImportDraft,
   ImportProfile,
   Settings,
   Transaction,
@@ -17,6 +18,7 @@ export class AppDB extends Dexie {
   batches!: Table<ImportBatch, string>;
   fxRates!: Table<FxRate, string>;
   settings!: Table<Settings, string>;
+  drafts!: Table<ImportDraft, string>;
 
   constructor(name = 'expense-tracker') {
     super(name);
@@ -32,6 +34,9 @@ export class AppDB extends Dexie {
       fxRates: 'date',
       settings: 'id',
     });
+
+    // Versão 2: rascunho persistente da importação de CSV (sobrevive a fechar a app).
+    this.version(2).stores({ drafts: 'id' });
   }
 }
 

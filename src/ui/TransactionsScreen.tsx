@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { t, getLanguage } from '../i18n';
-import type { Category, Transaction } from '../data/types';
-import { listTransactions } from '../data/repository';
+import type { Category, ImportDraft, Transaction } from '../data/types';
+import { deleteDraft, getDraft, listTransactions } from '../data/repository';
 import { todayIso, addDays } from '../domain/clock';
 import { formatDay, formatMoney } from '../domain/money';
 import { navigate, useApp } from './store';
@@ -55,9 +55,11 @@ export function TransactionsScreen() {
   const [all, setAll] = useState<Transaction[] | null>(null);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(PAGE);
+  const [pending, setPending] = useState<ImportDraft | null>(null);
 
   useEffect(() => {
     listTransactions().then(setAll);
+    getDraft().then((d) => setPending(d ?? null));
   }, [dataVersion]);
 
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -85,6 +87,27 @@ export function TransactionsScreen() {
         <button class="icon-btn" aria-label={t('settings.categories')} onClick={() => navigate('/categories')}>🏷️</button>
         <button class="icon-btn" aria-label={t('settings.title')} onClick={() => navigate('/settings')}>⚙️</button>
       </header>
+
+      {pending && (
+        <section class="card pending" role="status">
+          <strong>{t('import.pendingTitle')}</strong>
+          <span class="muted small-text">{t('import.pendingText', { file: pending.fileName, n: pending.rows.length })}</span>
+          <div class="actions row-actions">
+            <button class="btn primary small" onClick={() => navigate('/import')}>{t('import.continue')}</button>
+            <button
+              class="btn small"
+              onClick={async () => {
+                await deleteDraft();
+                setPending(null);
+              }}
+            >
+              {t('import.discard')}
+            </button>
+          </div>
+        </section>
+      )}
+
+      <button class="btn import-btn" onClick={() => navigate('/import')}>⬆ {t('import.button')}</button>
 
       {all && all.length > 0 && (
         <input

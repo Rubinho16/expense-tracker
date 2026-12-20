@@ -11,6 +11,7 @@ import {
 } from '../data/repository';
 import { addDays, todayIso } from '../domain/clock';
 import { getQuote } from '../domain/fx';
+import { learnFromEdit } from '../import/accept';
 import { makeEditPatch, makeManualTransaction } from '../domain/manualTx';
 import { parseAmount } from '../domain/money';
 import { maxAllowedDate, validateManual, type FormError } from '../domain/validation';
@@ -88,6 +89,8 @@ export function TransactionForm(props: { editId?: string }) {
       if (!built) return;
       if (orig) {
         await updateTransaction(orig.id, makeEditPatch(orig, built.input, built.quote));
+        // Corrigir a categoria de uma transação importada ensina a regra do comerciante.
+        if (orig.source === 'csv' && categoryId !== orig.categoryId) await learnFromEdit(orig.merchant, categoryId, orig.type);
         bumpData();
         showToast(t('tx.updated'));
         navigate('/');

@@ -37,8 +37,13 @@ const defaultFetcher: FxFetcher = async (url) => {
 };
 
 let fetcher: FxFetcher = defaultFetcher;
+/** Depois de uma falha de rede, não volta a tentar durante 60 s (evita esperar 5 s por cada linha de um CSV). */
+let lastFailure = 0;
+const COOLDOWN_MS = 60_000;
+
 export function setFxFetcher(f: FxFetcher | null): void {
   fetcher = f ?? defaultFetcher;
+  lastFailure = 0;
 }
 
 const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -49,13 +54,14 @@ export function convertToBase(amount: number, rate: number): number {
 
 /** Vai buscar as taxas de uma data (ou as mais recentes se a data for hoje ou futura) e guarda em cache. */
 async function fetchAndCache(requested: ISODate, today: ISODate): Promise<{ rates: Record<string, number>; ecbDate: ISODate } | null> {
-  if (isOffline()) return null;
+  if (isOffline() || Date.now() - lastFailure < COOLDOWN_MS) return null;
   try {
     const path = requested >= today ? 'latest' : requested;
     const data = await fetcher(`${API}/${path}?base=EUR`);
     await putCachedFx({ date: requested, base: 'EUR', rates: data.rates, ecbDate: data.date });
     return { rates: data.rates, ecbDate: data.date };
   } catch {
+    lastFailure = Date.now();
     return null;
   }
 }

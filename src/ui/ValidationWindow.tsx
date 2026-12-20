@@ -1,0 +1,335 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { t, getLanguage, type Key } from '../i18n';
+import type { DraftRow, ImportDraft, TxType } from '../data/types';
+import { categoryUsageCounts, deleteDraft, saveDraft } from '../data/repository';
+import { formatMoney } from '../domain/money';
+import { acceptDraft, UnclassifiedError, type AcceptSummary } from '../import/accept';
+import {
+  effectiveLevel, filterRows, needsCategory, setCategory, setIncluded, setType, similarRows, stats, type Filter,
+} from '../import/draftOps';
+import { bumpData, useApp } from './store';
+import { CategoryChips } from './CategoryChips';
+import { reasonText } from './reason';
+import { Sheet } from './Sheet';
+
+const LEVEL_ICON = { high: '✅', medium: '🟡', low: '🔴' } as const;
+const TYPES: TxType[] = ['expense', 'income', 'transfer'];
+
+export function ValidationWindow(props: { initial: ImportDraft; onFinished: () => void }) {
+  const { categories } = useApp();
+  const lang = getLanguage();
+  const [draft, setDraft] = useState(props.initial);
+  const [filter, setFilter] = useState<Filter>('review');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState<string[] | null>(null);
+  const [similar, setSimilar] = useState<{ ids: string[]; categoryId: string; merchant: string } | null>(null);
+  const [openReasons, setOpenReasons] = useState<Set<string>>(new Set());
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [summary, setSummary] = useState<AcceptSummary | null>(null);
+  const [counts, setCounts] = useState<Map<string, number>>(new Map());
+
+  // Rascunho persistente: guarda depois de cada alteração e ao sair da página.
+  const finished = useRef(false);
+  const latest = useRef(draft);
+  latest.current = draft;
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    const h = setTimeout(() => !finished.current && void saveDraft(draft), 300);
+    return () => clearTimeout(h);
+  }, [draft]);
+  useEffect(() => {
+    const flush = () => !finished.current && void saveDraft(latest.current);
+    const onVis = () => document.visibilityState === 'hidden' && flush();
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, []);
+  useEffect(() => {
+    categoryUsageCounts().then(setCounts);
+  }, []);
+
+  const s = useMemo(() => stats(draft), [draft]);
+  const rows = useMemo(() => filterRows(draft, filter), [draft, filter]);
+  const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const byId = useMemo(() => new Map(draft.rows.map((r) => [r.id, r])), [draft]);
+
+  const toggleSel = (id: string) => {
+    const n = new Set(selected);
+    n.has(id) ? n.delete(id) : n.add(id);
+    setSelected(n);
+  };
+  const toggleReason = (id: string) => {
+    const n = new Set(openReasons);
+    n.has(id) ? n.delete(id) : n.add(id);
+    setOpenReasons(n);
+  };
+
+  const chooseCategory = (ids: string[], categoryId: string) => {
+    const next = setCategory(draft, ids, categoryId);
+    setDraft(next);
+    setEditing(null);
+    if (ids.length === 1) {
+      const row = next.rows.find((r) => r.id === ids[0])!;
+      const sim = similarRows(next, row);
+      if (sim.length) setSimilar({ ids: sim.map((r) => r.id), categoryId, merchant: row.merchant });
+    } else {
+      setSelected(new Set());
+    }
+  };
+
+  const accept = async () => {
+    setBusy(true);
+    try {
+      finished.current = true;
+      const res = await acceptDraft(draft, (r) => reasonText(r.reason, categories));
+      bumpData();
+      setSummary(res);
+    } catch (e) {
+      finished.current = false;
+      if (!(e instanceof UnclassifiedError)) throw e;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async () => {
+    finished.current = true;
+    await deleteDraft();
+    props.onFinished();
+  };
+
+  const money = (r: DraftRow) => (
+    <>
+      <span class={r.amount > 0 ? 'pos' : ''}>{formatMoney(r.amount, r.currency, lang)}</span>
+      {r.currency !== 'EUR' && (
+        <span class="muted small-text">{r.fxRate > 0 ? `≈ ${formatMoney(r.amountBase, 'EUR', lang)}` : '—'}</span>
+      )}
+    </>
+  );
+
+  const counter = (f: Filter, label: Key, n: number, icon: string) => (
+    <button class={'counter' + (filter === f ? ' active' : '')} aria-pressed={filter === f} onClick={() => setFilter(filter === f ? 'review' : f)}>
+      {icon} {n} {t(label)}
+    </button>
+  );
+
+  const editRows = editing ? editing.map((id) => byId.get(id)).filter((r): r is DraftRow => !!r) : [];
+  const single = editRows.length === 1 ? editRows[0] : null;
+
+  return (
+    <main class="screen wide validation">
+      <header class="screen-head">
+        <h1>{t('import.title')}</h1>
+        <span class="muted small-text">{draft.fileName}</span>
+      </header>
+
+      <div class="counters" role="group">
+        <button class={'counter' + (filter === 'review' ? ' active' : '')} onClick={() => setFilter('review')}>{s.total} {t('v.lines')}</button>
+        {counter('high', 'v.high', s.high, '✅')}
+        {counter('medium', 'v.medium', s.medium, '🟡')}
+        {counter('low', 'v.low', s.low, '🔴')}
+        {counter('ignored', 'v.ignored', s.ignored, '⏭')}
+        {counter('duplicates', 'v.dup', s.duplicates, '♻️')}
+        {counter('errors', 'v.errors', s.errors, '⚠️')}
+      </div>
+
+      {draft.warnings.map((w) => (
+        <p key={`${w.fromLine}-${w.toLine}`} class="warn" role="status">
+          ⚠️ {t('v.warning', { from: w.fromDate, to: w.toDate, currency: w.currency })}
+        </p>
+      ))}
+
+      {selected.size > 0 && (
+        <div class="bulkbar" role="toolbar">
+          <strong>{t('v.selected', { n: selected.size })}</strong>
+          <button class="btn small" onClick={() => setEditing([...selected])}>{t('v.bulkCategory')}</button>
+          <button class="btn small" onClick={() => setEditing([...selected])}>{t('v.bulkType')}</button>
+          <button class="btn small" onClick={() => { setDraft(setIncluded(draft, [...selected], false)); setSelected(new Set()); }}>
+            {t('v.bulkIgnore')}
+          </button>
+          <button class="btn small" onClick={() => setSelected(new Set())}>{t('v.clear')}</button>
+        </div>
+      )}
+
+      {filter === 'errors' ? (
+        <ul class="list">
+          {draft.errors.map((e) => (
+            <li key={e.line} class="err-row">
+              <strong>{t('v.line', { n: e.line })}</strong> · {t(`err.${e.reason}` as Key)}
+              <div class="muted small-text mono">{e.raw}</div>
+            </li>
+          ))}
+          {draft.errors.length === 0 && <li class="err-row muted">{t('v.noRows')}</li>}
+        </ul>
+      ) : (
+        <>
+          {rows.length > 0 && (
+            <div class="selectall">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={rows.every((r) => selected.has(r.id))}
+                  onChange={(e) => setSelected(e.currentTarget.checked ? new Set(rows.map((r) => r.id)) : new Set())}
+                />{' '}
+                {t('v.selectAll')}
+              </label>
+            </div>
+          )}
+          <ul class="vlist">
+            {rows.map((r) => {
+              const lv = effectiveLevel(r);
+              const cat = r.categoryId ? catById.get(r.categoryId) : undefined;
+              return (
+                <li key={r.id} class={`vrow lv-${lv}` + (r.included ? '' : ' off')}>
+                  <input type="checkbox" class="v-check" aria-label={r.description} checked={selected.has(r.id)} onChange={() => toggleSel(r.id)} />
+                  <span class="v-date">{r.date}</span>
+                  <span class="v-desc">
+                    <span class="v-title">{r.description}</span>
+                    <span class="muted small-text">{r.merchant}</span>
+                    {r.possibleManualDuplicateId && <span class="badge warnb">{t('v.possibleDup')}</span>}
+                  </span>
+                  <span class="v-amount">{money(r)}</span>
+                  <span class="v-pills">
+                    <button class="pill" onClick={() => setEditing([r.id])} aria-label={t('v.type')}>{t(`type.${r.type}` as Key)}</button>
+                    <button class={'pill cat' + (needsCategory(r) ? ' missing' : '')} onClick={() => setEditing([r.id])} aria-label={t('v.category')}>
+                      {cat ? `${cat.icon} ${cat.name}` : r.type === 'transfer' ? '↔' : t('v.noCategory')}
+                    </button>
+                    <button class={`pill badge lv-${lv}`} onClick={() => toggleReason(r.id)} aria-expanded={openReasons.has(r.id)}>
+                      {LEVEL_ICON[lv]} {t(`level.${lv}` as Key)}
+                    </button>
+                    {(r.origin !== 'ok' || !r.included) && (
+                      <button class="pill" onClick={() => setDraft(setIncluded(draft, [r.id], !r.included))}>
+                        {r.included ? t('v.exclude') : t('v.include')}
+                      </button>
+                    )}
+                  </span>
+                  {openReasons.has(r.id) && <span class="v-reason">{reasonText(r.reason, categories)}</span>}
+                </li>
+              );
+            })}
+          </ul>
+          {rows.length === 0 && <p class="muted">{t('v.noRows')}</p>}
+        </>
+      )}
+
+      <footer class="vfooter">
+        <button class="btn" onClick={() => setConfirmCancel(true)} disabled={busy}>{t('v.cancel')}</button>
+        <div class="vaccept">
+          {s.blocking > 0 && (
+            <span class="error small-text" role="status">
+              {s.blocking === 1 ? t('v.missingOne') : t('v.missingMany', { n: s.blocking })}
+            </span>
+          )}
+          <button class="btn primary" disabled={busy || s.blocking > 0 || s.included === 0} onClick={() => void accept()}>
+            {busy ? t('v.accepting') : t('v.accept', { n: s.included })}
+          </button>
+        </div>
+      </footer>
+
+      {editing && editRows.length > 0 && (
+        <Sheet title={single ? single.description : t('v.selected', { n: editRows.length })} onClose={() => setEditing(null)}>
+          <div class="form">
+            {single && (
+              <p class="muted small-text">
+                {single.date} · {formatMoney(single.amount, single.currency, lang)} · {reasonText(single.reason, categories)}
+              </p>
+            )}
+            <div>
+              <div class="label">{t('v.type')}</div>
+              <div class="seg" role="group">
+                {TYPES.map((ty) => (
+                  <button
+                    key={ty}
+                    class={'btn small' + (single?.type === ty ? ' on' : '')}
+                    aria-pressed={single?.type === ty}
+                    onClick={() => {
+                      setDraft(setType(draft, editing, ty));
+                      if (!single) setEditing(null);
+                    }}
+                  >
+                    {t(`type.${ty}` as Key)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div class="label">{t('v.category')}</div>
+              <CategoryChips
+                categories={categories}
+                counts={counts}
+                selected={single?.categoryId ?? null}
+                onSelect={(id) => chooseCategory(editing, id)}
+              />
+            </div>
+            <button
+              class="btn"
+              onClick={() => {
+                const include = single ? !single.included : false;
+                setDraft(setIncluded(draft, editing, include));
+                setEditing(null);
+                if (!single) setSelected(new Set());
+              }}
+            >
+              {single && !single.included ? t('v.include') : t('v.exclude')}
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {similar && (
+        <Sheet title={t('v.applyYes')} onClose={() => setSimilar(null)}>
+          <div class="form">
+            <p>
+              {t('v.applySimilar', {
+                category: catById.get(similar.categoryId)?.name ?? '',
+                n: similar.ids.length,
+                merchant: similar.merchant,
+              })}
+            </p>
+            <div class="actions">
+              <button
+                class="btn primary"
+                onClick={() => {
+                  setDraft(setCategory(draft, similar.ids, similar.categoryId));
+                  setSimilar(null);
+                }}
+              >
+                {t('v.applyYes')}
+              </button>
+              <button class="btn" onClick={() => setSimilar(null)}>{t('v.applyNo')}</button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+
+      {confirmCancel && (
+        <Sheet title={t('v.cancelTitle')} onClose={() => setConfirmCancel(false)}>
+          <div class="form">
+            <p>{t('v.cancelText')}</p>
+            <div class="actions">
+              <button class="btn danger" onClick={() => void cancel()}>{t('v.cancelYes')}</button>
+              <button class="btn" onClick={() => setConfirmCancel(false)}>{t('v.keep')}</button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+
+      {summary && (
+        <Sheet title={t('v.doneTitle')} onClose={props.onFinished}>
+          <div class="form">
+            <p>{t('v.doneText', { imported: summary.imported, dups: summary.duplicatesIgnored, rules: summary.rulesLearned })}</p>
+            <button class="btn primary" onClick={props.onFinished}>{t('v.done')}</button>
+          </div>
+        </Sheet>
+      )}
+    </main>
+  );
+}
