@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, getLanguage } from '../i18n';
 import type { Category, ImportDraft, Transaction } from '../data/types';
-import { deleteDraft, deleteTransactions, getDraft, listTransactions, restoreTransactions } from '../data/repository';
+import {
+  categoryUsageCounts, deleteDraft, deleteTransactions, getDraft, listRules, listTransactions, replaceRules, restoreTransactions,
+  setTransactionsCategory,
+} from '../data/repository';
+import { learnFromEdits } from '../import/accept';
 import { todayIso, addDays } from '../domain/clock';
 import { formatDay, formatMoney } from '../domain/money';
 import { bumpData, navigate, showToast, useApp } from './store';
 import { Sheet } from './Sheet';
+import { CategoryChips } from './CategoryChips';
+import { useDragSelect } from './useDragSelect';
 
 const PAGE = 150;
 /** Valor do filtro de categoria para "sem categoria". */
@@ -28,17 +34,21 @@ function matches(tx: Transaction, cat: Category | undefined, q: string): boolean
     .every((w) => hay.includes(w));
 }
 
-function Row(props: { tx: Transaction; cat?: Category; selecting: boolean; checked: boolean; onToggle: () => void }) {
+function Row(props: { tx: Transaction; cat?: Category; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {
   const { tx, cat, selecting, checked } = props;
   const lang = getLanguage();
   const title = tx.description || cat?.name || t('common.noCategory');
   return (
-    <li>
+    <li data-txid={tx.id}>
       <button
         class={'tx-row' + (checked ? ' sel' : '')}
         role={selecting ? 'checkbox' : undefined}
         aria-checked={selecting ? checked : undefined}
-        onClick={() => (selecting ? props.onToggle() : navigate(`/edit/${tx.id}`))}
+        onClick={() => {
+          if (props.wasGesture()) return;
+          if (selecting) props.onToggle();
+          else navigate(`/edit/${tx.id}`);
+        }}
       >
         {selecting && <span class={'check' + (checked ? ' on' : '')} aria-hidden="true">{checked ? '✓' : ''}</span>}
         <span class="dot" style={{ background: cat?.color ?? '#94a3b8' }}>{cat?.icon ?? '•'}</span>
@@ -71,6 +81,13 @@ export function TransactionsScreen() {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [categorySheet, setCategorySheet] = useState(false);
+  const [counts, setCounts] = useState<Map<string, number>>(new Map());
+  const [hintSeen, setHintSeen] = useState(() => localStorage.getItem('tx-select-hint') === '1');
+  const listRef = useRef<HTMLDivElement>(null);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const orderedRef = useRef<string[]>([]);
 
   useEffect(() => {
     listTransactions().then(setAll);
@@ -96,6 +113,7 @@ export function TransactionsScreen() {
     [all, query, catById, showUncat, activeCat],
   );
   const shown = filtered.slice(0, limit);
+  orderedRef.current = shown.map((tx) => tx.id);
   const filtering = showUncat || !!activeCat || !!query.trim();
 
   // Só conta como selecionado o que está à vista nos filtros atuais (nunca se apaga o que está escondido).
@@ -111,6 +129,21 @@ export function TransactionsScreen() {
     return [...m.entries()];
   }, [shown]);
 
+  const drag = useDragSelect({
+    container: listRef,
+    getOrderedIds: () => orderedRef.current,
+    getSelected: () => selectedRef.current,
+    onStart: (id) => {
+      setSelecting(true);
+      setSelected((prev) => new Set(prev).add(id));
+    },
+    onEnd: () => {
+      localStorage.setItem('tx-select-hint', '1');
+      setHintSeen(true);
+    },
+    onChange: setSelected,
+  });
+
   const toggle = (id: string) => {
     const n = new Set(selected);
     n.has(id) ? n.delete(id) : n.add(id);
@@ -120,6 +153,29 @@ export function TransactionsScreen() {
     setSelecting(false);
     setSelected(new Set());
     setConfirmDelete(false);
+    setCategorySheet(false);
+  };
+
+  const openCategorySheet = () => {
+    void categoryUsageCounts().then(setCounts);
+    setCategorySheet(true);
+  };
+
+  const changeCategory = async (categoryId: string) => {
+    const rulesBefore = await listRules();
+    const before = await setTransactionsCategory(selIds, categoryId);
+    // Cada transação importada com comerciante conta como confirmação/correção da regra.
+    await learnFromEdits(before.filter((tx) => tx.source === 'csv').map((tx) => ({ merchant: tx.merchant, categoryId, type: tx.type })));
+    bumpData();
+    setCategorySheet(false);
+    if (before.length) {
+      showToast(
+        t('tx.categoryChanged', { n: before.length }),
+        { label: t('common.undo'), run: () => void restoreTransactions(before).then(() => replaceRules(rulesBefore)).then(bumpData) },
+        8000,
+      );
+    }
+    exitSelecting();
   };
 
   const deleteSelected = async () => {
@@ -135,31 +191,23 @@ export function TransactionsScreen() {
   };
 
   return (
-    <main class="screen">
+    <main class={'screen' + (selecting ? ' selecting' : '')}>
       <header class="screen-head">
-        <h1>{t('tx.title')}</h1>
-        {all && all.length > 0 && !selecting && (
-          <button class="icon-btn" aria-label={t('tx.select')} title={t('tx.select')} onClick={() => setSelecting(true)}>☑️</button>
+        <h1>{selecting ? t('tx.selectedCount', { n: selIds.length }) : t('tx.title')}</h1>
+        {selecting ? (
+          <button class="btn small" onClick={exitSelecting}>{t('common.cancel')}</button>
+        ) : (
+          <>
+            {all && all.length > 0 && (
+              <button class="icon-btn" aria-label={t('tx.select')} title={t('tx.select')} onClick={() => setSelecting(true)}>☑️</button>
+            )}
+            <button class="icon-btn" aria-label={t('settings.categories')} onClick={() => navigate('/categories')}>🏷️</button>
+            <button class="icon-btn" aria-label={t('settings.title')} onClick={() => navigate('/settings')}>⚙️</button>
+          </>
         )}
-        <button class="icon-btn" aria-label={t('settings.categories')} onClick={() => navigate('/categories')}>🏷️</button>
-        <button class="icon-btn" aria-label={t('settings.title')} onClick={() => navigate('/settings')}>⚙️</button>
       </header>
 
-      {selecting && (
-        <div class="selbar" role="toolbar">
-          <strong>{t('tx.selectedCount', { n: selIds.length })}</strong>
-          <button class="btn small" disabled={filtered.length === 0} onClick={() => setSelected(new Set(filtered.map((tx) => tx.id)))}>
-            {t('tx.selectAll', { n: filtered.length })}
-          </button>
-          <button class="btn small" disabled={selIds.length === 0} onClick={() => setSelected(new Set())}>{t('tx.clearSelection')}</button>
-          <button class="btn small danger" disabled={selIds.length === 0} onClick={() => setConfirmDelete(true)}>
-            {t('tx.deleteSelected', { n: selIds.length })}
-          </button>
-          <button class="btn small" onClick={exitSelecting}>{t('common.cancel')}</button>
-        </div>
-      )}
-
-      {pending && !selecting && (
+      {pending && (
         <section class="card pending" role="status">
           <strong>{t('import.pendingTitle')}</strong>
           <span class="muted small-text">{t('import.pendingText', { file: pending.fileName, n: pending.rows.length })}</span>
@@ -178,7 +226,7 @@ export function TransactionsScreen() {
         </section>
       )}
 
-      {!selecting && <button class="btn import-btn" onClick={() => navigate('/import')}>⬆ {t('import.button')}</button>}
+      <button class="btn import-btn" onClick={() => navigate('/import')}>⬆ {t('import.button')}</button>
 
       {uncatCount > 0 && (
         <button class={'btn uncat-btn' + (showUncat ? ' on' : '')} aria-pressed={showUncat} onClick={() => setOnlyUncat(!showUncat)}>
@@ -219,6 +267,8 @@ export function TransactionsScreen() {
       )}
       {all && filtering && filtered.length > 0 && <p class="muted small-text results">{t('tx.results', { n: filtered.length, total: all.length })}</p>}
 
+      {all && all.length > 0 && !hintSeen && <p class="muted small-text hint">💡 {t('tx.hint')}</p>}
+
       {all && all.length === 0 && (
         <div class="empty">
           <p>{t('tx.empty')}</p>
@@ -227,6 +277,7 @@ export function TransactionsScreen() {
       )}
       {all && all.length > 0 && filtered.length === 0 && <p class="muted">{t('tx.noResults')}</p>}
 
+      <div ref={listRef}>
       {groups.map(([day, txs]) => (
         <section key={day} class="day">
           <h2 class="day-title">{dayLabel(day)}</h2>
@@ -239,17 +290,39 @@ export function TransactionsScreen() {
                 selecting={selecting}
                 checked={selected.has(tx.id)}
                 onToggle={() => toggle(tx.id)}
+                wasGesture={drag.wasGesture}
               />
             ))}
           </ul>
         </section>
       ))}
 
+      </div>
+
       {filtered.length > limit && (
         <button class="btn" onClick={() => setLimit(limit + PAGE)}>{t('tx.more')}</button>
       )}
 
       {!selecting && <button class="fab" aria-label={t('tx.add')} onClick={() => navigate('/new')}>+</button>}
+
+      {selecting && (
+        <div class="selbar" role="toolbar">
+          <button class="btn small" disabled={filtered.length === 0} onClick={() => setSelected(new Set(filtered.map((tx) => tx.id)))}>
+            {t('tx.selectAll', { n: filtered.length })}
+          </button>
+          <button class="btn small" disabled={selIds.length === 0} onClick={() => setSelected(new Set())}>{t('tx.clearSelection')}</button>
+          <button class="btn small" disabled={selIds.length === 0} onClick={openCategorySheet}>🏷️ {t('tx.changeCategory')}</button>
+          <button class="btn small danger" disabled={selIds.length === 0} onClick={() => setConfirmDelete(true)}>
+            {t('tx.deleteSelected', { n: selIds.length })}
+          </button>
+        </div>
+      )}
+
+      {categorySheet && (
+        <Sheet title={t('tx.categorySheetTitle', { n: selIds.length })} onClose={() => setCategorySheet(false)}>
+          <CategoryChips categories={categories} counts={counts} selected={null} onSelect={(id) => void changeCategory(id)} />
+        </Sheet>
+      )}
 
       {confirmDelete && (
         <Sheet title={selIds.length === 1 ? t('tx.deleteTitleOne') : t('tx.deleteTitleMany', { n: selIds.length })} onClose={() => setConfirmDelete(false)}>

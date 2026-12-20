@@ -109,6 +109,17 @@ export async function acceptDraft(
   });
 }
 
+/** Versão em lote de learnFromEdit: uma só transação, cada linha conta como uma confirmação. */
+export async function learnFromEdits(items: { merchant: string | null; categoryId: string | null; type: TxType }[]): Promise<void> {
+  const list = items.filter((i) => i.merchant);
+  if (!list.length) return;
+  await db.transaction('rw', db.rules, async () => {
+    const rules = await db.rules.toArray();
+    const res = learn(list, rules, nowIso(), newId);
+    if (res.upserts.length) await db.rules.bulkPut(res.upserts);
+  });
+}
+
 /** Ao editar a categoria (ou tipo) de uma transação CSV já gravada, a regra do comerciante aprende a correção. */
 export async function learnFromEdit(merchant: string | null, categoryId: string | null, type: TxType): Promise<void> {
   if (!merchant) return;

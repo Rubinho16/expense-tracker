@@ -259,3 +259,18 @@ input[type='search'], input[type='date'] {
   display: grid; place-items: center; font-weight: 700; line-height: 1; color: var(--primary-text);
 }
 .check.on { background: var(--primary); border-color: var(--primary); }
+
+/* ---- Selecao por gesto (toque longo + arrastar) ---- */
+.tx-row {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-y;
+}
+.hint { margin: 0 0 10px 4px; }
+
+/* Barra de acoes da selecao: fixa no fundo, para a lista nao se mexer ao entrar no modo de selecao */
+.screen-head { min-height: 44px; }
+.selbar {
+  position: fixed; top: auto; left: 0; right: 0; z-index: 8; margin: 0; border-radius: 0;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  justify-content: center; border: 0; border-top: 1px solid var(--primary);
+}
+.screen.selecting { padding-bottom: 170px; }

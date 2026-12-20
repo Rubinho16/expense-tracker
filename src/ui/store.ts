@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Category, Settings } from '../data/types';
 import { getSettings, listCategories, updateSettings } from '../data/repository';
 import { detectLanguage, setLanguage } from '../i18n';
@@ -79,9 +79,13 @@ export function dismissToast(): void {
 
 export function useApp(): AppState {
   const [, force] = useState(0);
+  const seen = useRef(state);
+  seen.current = state;
   useEffect(() => {
     const l = () => force((n) => n + 1);
     listeners.add(l);
+    // O estado pode ter mudado entre o primeiro desenho e esta subscrição (a base de dados pode responder logo).
+    if (state !== seen.current) l();
     return () => void listeners.delete(l);
   }, []);
   return state;

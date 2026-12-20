@@ -6,7 +6,7 @@ import { learn } from '../src/domain/learning';
 import { decodeCsv, detectFormat, findProfile, parseNumber, parseRows, readTable, REVOLUT_PROFILE } from '../src/import/csv';
 import { detectDateFormat, parseDateTime } from '../src/import/dates';
 import { buildDraft } from '../src/import/draft';
-import { acceptDraft, learnFromEdit, UnclassifiedError } from '../src/import/accept';
+import { acceptDraft, learnFromEdit, learnFromEdits, UnclassifiedError } from '../src/import/accept';
 import { setCategory, setIncluded, setType, stats, filterRows, needsCategory, similarRows } from '../src/import/draftOps';
 import { resetDbForTests, db } from '../src/data/db';
 import { createCategory, deleteDraft, getDraft, listRules, listTransactions, saveDraft, addTransaction } from '../src/data/repository';
@@ -405,5 +405,23 @@ describe('importação completa (critérios 5, 8, 9, 10, 11 e 15)', () => {
     const sup = await createCategory({ name: 'C' });
     await acceptDraft(setCategory(d, d.rows.map((r) => r.id), sup.id), reason);
     expect((await build(same)).rows.every((r) => r.origin === 'duplicate')).toBe(true);
+  });
+});
+
+describe('aprendizagem em lote (mudar categoria de várias)', () => {
+  beforeEach(() => {
+    resetDbForTests(`lote-${Math.random()}`);
+  });
+  it('a primeira linha corrige a regra e as seguintes contam como confirmações', async () => {
+    const a = await createCategory({ name: 'A' });
+    const b = await createCategory({ name: 'B' });
+    await learnFromEdits([{ merchant: 'MERCADONA', categoryId: a.id, type: 'expense' }]);
+    await learnFromEdits([1, 2, 3, 4].map(() => ({ merchant: 'MERCADONA', categoryId: b.id, type: 'expense' as const })));
+    expect((await listRules())[0]).toMatchObject({ categoryId: b.id, confirmations: 4, corrections: 1 });
+  });
+  it('ignora transações sem comerciante (manuais)', async () => {
+    const a = await createCategory({ name: 'A' });
+    await learnFromEdits([{ merchant: null, categoryId: a.id, type: 'expense' }]);
+    expect(await listRules()).toEqual([]);
   });
 });

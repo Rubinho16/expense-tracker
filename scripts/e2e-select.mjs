@@ -17,7 +17,7 @@ const ok = (cond, msg) => {
   console.log((cond ? 'ok   ' : 'FAIL ') + msg);
 };
 const rows = () => page.locator('.tx-row').count();
-const selbar = async () => (await page.innerText('.selbar')).replace(/\s+/g, ' ');
+const selbar = async () => (await page.innerText('.screen-head h1')).replace(/\s+/g, ' ');
 
 // Preparação: 15 transações importadas, 4 de Mercadona em "Supermercado"
 await page.goto(APP);
@@ -84,8 +84,89 @@ ok(true, 'Desfazer repõe as 4 transações (15)');
 await page.click('button[aria-label="Selecionar várias"]');
 await page.click('.selbar button:has-text("Selecionar todas (15)")');
 ok((await selbar()).includes('15 selecionadas'), 'selecionar todas (15)');
-await page.click('.selbar button:has-text("Cancelar")');
+await page.click('.screen-head button:has-text("Cancelar")');
 ok(!(await page.isVisible('.selbar')) && (await page.locator('.tx-row.sel').count()) === 0, 'Cancelar limpa a seleção');
+
+
+// ── Gesto: manter premido + arrastar (eventos de toque reais) ──
+const cdp = await ctx.newCDPSession(page);
+const center = async (i) => {
+  const b = await page.locator('.tx-row').nth(i).boundingBox();
+  return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+};
+const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y }] : [] });
+await page.evaluate(() => window.scrollTo(0, 0));
+ok(!(await page.isVisible('.selbar')), 'fora do modo de seleção');
+const p1 = await center(1);
+await touch('touchStart', p1);
+await page.waitForTimeout(700);
+ok(await page.isVisible('.selbar'), 'manter premido entra no modo de seleção (sem carregar no botão)');
+ok((await selbar()).includes('1 selecionadas'), 'seleciona a linha premida');
+const p1b = await center(1);
+ok(Math.abs(p1b.y - p1.y) < 2, 'a lista não se mexeu ao entrar no modo de seleção');
+const p3 = await center(3);
+for (let k = 1; k <= 6; k++) await touch('touchMove', { x: p1.x, y: Math.round(p1.y + ((p3.y - p1.y) * k) / 6) });
+ok((await selbar()).includes('3 selecionadas'), 'arrastar para baixo seleciona o intervalo (3)');
+await touch('touchMove', await center(2));
+ok((await selbar()).includes('2 selecionadas'), 'arrastar de volta para cima encolhe o intervalo (2)');
+await touch('touchEnd');
+await page.waitForTimeout(150);
+ok((await selbar()).includes('2 selecionadas'), 'levantar o dedo mantém a seleção (sem clique fantasma)');
+ok((await page.locator('.tx-row.sel').count()) === 2, '2 linhas marcadas');
+await page.waitForTimeout(450);
+await page.locator('.tx-row').nth(5).tap();
+ok((await selbar()).includes('3 selecionadas'), 'tocar noutra linha junta-a à seleção');
+ok(!(await page.isVisible('.hint')), 'a dica desaparece depois do primeiro gesto');
+await page.click('.screen-head button:has-text("Cancelar")');
+
+// ── Arrastar até ao fundo: a lista desliza sozinha e continua a selecionar por baixo da barra ──
+await page.evaluate(() => window.scrollTo(0, 0));
+const q0 = await center(0);
+await touch('touchStart', q0);
+await page.waitForTimeout(700);
+for (let k = 1; k <= 8; k++) await touch('touchMove', { x: q0.x, y: Math.round(q0.y + ((790 - q0.y) * k) / 8) });
+await page.waitForTimeout(2500); // dedo parado junto à barra: deslize automático
+await touch('touchEnd');
+const scrolled = await page.evaluate(() => window.scrollY);
+const nSel = Number((await selbar()).match(/\d+/)[0]);
+ok(scrolled > 100, 'a lista deslizou sozinha (scrollY=' + scrolled + ')');
+ok(nSel >= 13, 'a seleção acompanhou o deslize (' + nSel + ' de 15)');
+await page.click('.screen-head button:has-text("Cancelar")');
+
+// ── Mudar a categoria de várias de uma vez ──
+await page.fill('input.search', 'mercadona');
+await page.click('button[aria-label="Selecionar várias"]');
+await page.click('.selbar button:has-text("Selecionar todas (4)")');
+await page.click('.selbar button:has-text("Categoria")');
+await page.click('.sheet button.chip:has-text("Casa")');
+await page.waitForSelector('.toast:has-text("Categoria alterada em 4 transações")');
+ok(!(await page.isVisible('.selbar')), 'categoria alterada em 4 transações');
+await page.fill('input.search', '');
+await page.selectOption('.cat-filter', { label: '🏠 Casa' });
+ok((await rows()) === 4, 'as 4 passaram para Casa');
+await page.click('.toast button:has-text("Desfazer")');
+await page.waitForFunction(() => document.querySelectorAll('.tx-row').length === 0);
+await page.selectOption('.cat-filter', { label: '🛒 Supermercado' });
+ok((await rows()) === 4, 'Desfazer devolveu as 4 a Supermercado');
+await page.evaluate(() => (location.hash = '/rules'));
+await page.waitForSelector('h1:has-text("Regras aprendidas")');
+await page.fill('input.search', 'mercadona');
+const ruleBefore = await page.innerText('.list');
+ok(ruleBefore.includes('Supermercado') && ruleBefore.includes('4× confirmada · 0 correções'), 'Desfazer repôs também a regra: ' + ruleBefore.replace(/\s+/g, ' '));
+
+await page.evaluate(() => (location.hash = '/'));
+await page.waitForSelector('.tx-row');
+await page.fill('input.search', 'mercadona');
+await page.click('button[aria-label="Selecionar várias"]');
+await page.click('.selbar button:has-text("Selecionar todas (4)")');
+await page.click('.selbar button:has-text("Categoria")');
+await page.click('.sheet button.chip:has-text("Casa")');
+await page.waitForSelector('.toast:has-text("Categoria alterada")');
+await page.evaluate(() => (location.hash = '/rules'));
+await page.waitForSelector('h1:has-text("Regras aprendidas")');
+await page.fill('input.search', 'mercadona');
+const ruleAfter = await page.innerText('.list');
+ok(ruleAfter.includes('Casa') && ruleAfter.includes('1 correções'), 'a mudança em lote ensinou a regra (MERCADONA → Casa): ' + ruleAfter.replace(/\s+/g, ' '));
 
 await browser.close();
 if (problems.length) {

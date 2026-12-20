@@ -5,6 +5,11 @@ import {
   createCategory,
   deleteCategory,
   deleteTransaction,
+  deleteTransactions,
+  getTransaction,
+  replaceRules,
+  restoreTransactions,
+  setTransactionsCategory,
   getSettings,
   listCategories,
   listTransactions,
@@ -125,5 +130,39 @@ describe('definições', () => {
     expect(s).toMatchObject({ language: 'pt-PT', baseCurrency: 'EUR', backupReminderEnabled: true, onboardingDone: false });
     await updateSettings({ language: 'en' });
     expect((await getSettings()).language).toBe('en');
+  });
+});
+
+describe('operações em lote', () => {
+  it('setTransactionsCategory muda várias, devolve as anteriores (só as que mudaram) e marca a correção', async () => {
+    const a = await createCategory({ name: 'A' });
+    const b = await createCategory({ name: 'B' });
+    const t1 = await addTransaction(tx({ categoryId: a.id, classification: { confidence: 0.9, level: 'high', reason: 'x', userCorrected: false } }));
+    const t2 = await addTransaction(tx({ categoryId: b.id }));
+    const t3 = await addTransaction(tx({ categoryId: null }));
+    const before = await setTransactionsCategory([t1.id, t2.id, t3.id], b.id);
+    expect(before.map((t) => t.id).sort()).toEqual([t1.id, t3.id].sort());
+    expect(await getTransaction(t1.id)).toMatchObject({ categoryId: b.id, classification: { userCorrected: true } });
+    expect((await getTransaction(t3.id))?.categoryId).toBe(b.id);
+    await restoreTransactions(before);
+    expect((await getTransaction(t1.id))?.categoryId).toBe(a.id);
+    expect((await getTransaction(t3.id))?.categoryId).toBeNull();
+  });
+
+  it('deleteTransactions apaga várias e restoreTransactions repõe-nas', async () => {
+    const x = await addTransaction(tx({ description: 'x' }));
+    const y = await addTransaction(tx({ description: 'y' }));
+    await addTransaction(tx({ description: 'z' }));
+    await deleteTransactions([x.id, y.id]);
+    expect((await listTransactions()).map((t) => t.description)).toEqual(['z']);
+    await restoreTransactions([x, y]);
+    expect((await listTransactions()).length).toBe(3);
+  });
+
+  it('replaceRules substitui o conjunto de regras', async () => {
+    const r = (id: string, merchant: string) => ({ id, merchant, categoryId: null, type: 'expense' as const, confirmations: 1, corrections: 0, lastUsedAt: '', updatedAt: '' });
+    await db.rules.bulkPut([r('1', 'A'), r('2', 'B')]);
+    await replaceRules([r('3', 'C')]);
+    expect((await db.rules.toArray()).map((x) => x.merchant)).toEqual(['C']);
   });
 });

@@ -77,6 +77,37 @@ export async function updateTransaction(id: string, patch: Partial<Omit<Transact
 
 export const deleteTransaction = (id: string) => db.transactions.delete(id);
 
+/**
+ * Muda a categoria de várias transações (atómico). Devolve as versões anteriores das que mudaram
+ * (para "Desfazer"). Marca a classificação como corrigida pelo utilizador.
+ */
+export async function setTransactionsCategory(ids: string[], categoryId: string | null): Promise<Transaction[]> {
+  return db.transaction('rw', db.transactions, async () => {
+    const found = await db.transactions.bulkGet(ids);
+    const ts = nowIso();
+    const before: Transaction[] = [];
+    for (const tx of found) {
+      if (!tx || tx.categoryId === categoryId) continue;
+      before.push(tx);
+      await db.transactions.put({
+        ...tx,
+        categoryId,
+        updatedAt: ts,
+        classification: tx.classification ? { ...tx.classification, userCorrected: true } : tx.classification,
+      });
+    }
+    return before;
+  });
+}
+
+/** Substitui todas as regras (usado pelo "Desfazer" de uma mudança de categoria em lote). */
+export async function replaceRules(rules: CategoryRule[]): Promise<void> {
+  await db.transaction('rw', db.rules, async () => {
+    await db.rules.clear();
+    await db.rules.bulkPut(rules);
+  });
+}
+
 /** Apaga várias de uma vez (atómico). */
 export const deleteTransactions = (ids: string[]) => db.transactions.bulkDelete(ids);
 
