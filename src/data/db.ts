@@ -24,7 +24,7 @@ export class AppDB extends Dexie {
     // Versão 1. Para alterar o esquema: acrescentar this.version(2).stores({...}).upgrade(tx => ...)
     // e NUNCA editar as versões anteriores. Atualizar SCHEMA_VERSION e docs/data-model.md.
     this.version(1).stores({
-      transactions: 'id, date, categoryId, type, importHash, importBatchId, source, fxPending',
+      transactions: 'id, date, categoryId, type, importHash, importBatchId, source',
       categories: 'id, order',
       rules: 'id, &merchant, categoryId',
       profiles: 'id, headerSignature',
@@ -43,3 +43,4 @@ export function resetDbForTests(name: string): AppDB {
   db = new AppDB(name);
   return db;
 }
+

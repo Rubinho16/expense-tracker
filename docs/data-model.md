@@ -15,7 +15,7 @@ Esquema atual: **versão 1** (`SCHEMA_VERSION`).
 ## Tabelas (IndexedDB, via Dexie)
 
 ### Transaction (`transactions`)
-Índices: `id, date, categoryId, type, importHash, importBatchId, source, fxPending`
+Índices: `id, date, categoryId, type, importHash, importBatchId, source`
 
 | Campo | Tipo | Notas |
 |---|---|---|
@@ -63,3 +63,4 @@ Registo único com `id: "main"`. `{ language: "pt-PT"|"en", baseCurrency: "EUR",
 `expense-tracker-backup-AAAA-MM-DD.zip` contém:
 - `backup.json`: `{ transactions[], categories[], rules[], profiles[], batches[], fxRates[], settings }`
 - `manifest.json`: `{ appName, schemaVersion, exportedAt, counts{ <tabela>: n }, checksum (SHA-256 hex do backup.json) }`
+

@@ -2,14 +2,25 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Category, Settings } from '../data/types';
 import { getSettings, listCategories, updateSettings } from '../data/repository';
 import { detectLanguage, setLanguage } from '../i18n';
+import { prefetchLatest, resolvePendingFx } from '../domain/fx';
+
+export interface ToastState {
+  id: number;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}
 
 export interface AppState {
   ready: boolean;
   settings: Settings | null;
   categories: Category[];
+  /** Incrementa sempre que as transações mudam (para as listas recarregarem). */
+  dataVersion: number;
+  toast: ToastState | null;
 }
 
-let state: AppState = { ready: false, settings: null, categories: [] };
+let state: AppState = { ready: false, settings: null, categories: [], dataVersion: 0, toast: null };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<AppState>) {
@@ -21,16 +32,49 @@ export async function initApp(): Promise<void> {
   const settings = await getSettings(detectLanguage());
   setLanguage(settings.language);
   set({ settings, categories: await listCategories(), ready: true });
+  void syncFx();
+  window.addEventListener('online', () => void syncFx());
+}
+
+/** Taxas de câmbio: atualiza a cache e corrige transações pendentes. Nunca bloqueia a app. */
+async function syncFx(): Promise<void> {
+  try {
+    await prefetchLatest();
+    if ((await resolvePendingFx()) > 0) bumpData();
+  } catch {
+    /* sem rede: tenta outra vez mais tarde */
+  }
 }
 
 export async function refreshCategories(): Promise<void> {
   set({ categories: await listCategories() });
 }
 
+export function bumpData(): void {
+  set({ dataVersion: state.dataVersion + 1 });
+}
+
 export async function changeSettings(patch: Partial<Omit<Settings, 'id'>>): Promise<void> {
   const settings = await updateSettings(patch);
   if (patch.language) setLanguage(patch.language);
   set({ settings });
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let toastId = 0;
+
+export function showToast(message: string, action?: { label: string; run: () => void }, ms = 5000): void {
+  clearTimeout(toastTimer);
+  const id = ++toastId;
+  set({ toast: { id, message, actionLabel: action?.label, onAction: action?.run } });
+  toastTimer = setTimeout(() => {
+    if (state.toast?.id === id) set({ toast: null });
+  }, ms);
+}
+
+export function dismissToast(): void {
+  clearTimeout(toastTimer);
+  set({ toast: null });
 }
 
 export function useApp(): AppState {
@@ -43,13 +87,11 @@ export function useApp(): AppState {
   return state;
 }
 
-/* Router mínimo por hash: #/ , #/categories, #/settings, #/analysis */
-export type Route = '/' | '/categories' | '/settings' | '/analysis';
-const routes: Route[] = ['/', '/categories', '/settings', '/analysis'];
+/* Router mínimo por hash: #/ , #/categories, #/settings, #/analysis, #/new, #/edit/<id> */
+export type Route = string;
 
 function readRoute(): Route {
-  const h = location.hash.replace(/^#/, '') || '/';
-  return (routes as string[]).includes(h) ? (h as Route) : '/';
+  return location.hash.replace(/^#/, '') || '/';
 }
 
 export function navigate(r: Route): void {

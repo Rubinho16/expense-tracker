@@ -8,6 +8,7 @@ import {
   SCHEMA_VERSION,
   type Category,
   type CategoryRule,
+  type FxRate,
   type ISODate,
   type Language,
   type Settings,
@@ -200,3 +201,11 @@ export async function updateSettings(patch: Partial<Omit<Settings, 'id'>>): Prom
   await db.settings.put(next);
   return next;
 }
+
+/* ───────────── Câmbio (cache) ───────────── */
+
+export const getCachedFx = (date: ISODate) => db.fxRates.get(date);
+export const putCachedFx = (r: FxRate) => db.fxRates.put(r);
+export const listCachedFx = () => db.fxRates.toArray();
+/** Nota: o IndexedDB não indexa booleanos, por isso filtra-se em memória. */
+export const listFxPendingTransactions = () => db.transactions.filter((t) => t.fxPending).toArray();

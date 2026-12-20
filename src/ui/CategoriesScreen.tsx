@@ -14,7 +14,7 @@ function errorText(e: unknown): string {
   return t('cat.err.generic');
 }
 
-function CategoryForm(props: { initial?: Category; onClose: () => void }) {
+export function CategoryForm(props: { initial?: Category; onClose: () => void; onSaved?: (c: Category) => void }) {
   const [name, setName] = useState(props.initial?.name ?? '');
   const [icon, setIcon] = useState(props.initial?.icon ?? '🏷️');
   const [color, setColor] = useState(props.initial?.color ?? COLORS[5]);
@@ -23,9 +23,11 @@ function CategoryForm(props: { initial?: Category; onClose: () => void }) {
   const save = async (e: Event) => {
     e.preventDefault();
     try {
-      if (props.initial) await updateCategory(props.initial.id, { name, icon, color });
-      else await createCategory({ name, icon, color });
+      const saved = props.initial
+        ? await updateCategory(props.initial.id, { name, icon, color })
+        : await createCategory({ name, icon, color });
       await refreshCategories();
+      props.onSaved?.(saved);
       props.onClose();
     } catch (err) {
       setError(errorText(err));

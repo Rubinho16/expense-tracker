@@ -95,7 +95,10 @@ export interface ImportBatch {
 }
 
 export interface FxRate {
+  /** Data pedida (chave da cache). */
   date: ISODate;
+  /** Data real da taxa do BCE (pode ser anterior, em fins de semana e feriados). */
+  ecbDate?: ISODate;
   base: 'EUR';
   rates: Record<string, number>;
 }
@@ -115,3 +118,4 @@ export interface Settings {
 }
 
 export const SCHEMA_VERSION = 1;
+

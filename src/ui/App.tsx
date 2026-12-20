@@ -1,24 +1,10 @@
 import { t } from '../i18n';
-import { navigate, useApp, useRoute } from './store';
+import { dismissToast, navigate, useApp, useRoute } from './store';
 import { Onboarding } from './Onboarding';
 import { CategoriesScreen } from './CategoriesScreen';
 import { SettingsScreen } from './SettingsScreen';
-
-function TransactionsScreen() {
-  return (
-    <main class="screen">
-      <header class="screen-head">
-        <h1>{t('tx.title')}</h1>
-        <button class="icon-btn" aria-label={t('settings.categories')} onClick={() => navigate('/categories')}>🏷️</button>
-        <button class="icon-btn" aria-label={t('settings.title')} onClick={() => navigate('/settings')}>⚙️</button>
-      </header>
-      <div class="empty">
-        <p>{t('tx.empty')}</p>
-        <p class="muted">{t('tx.emptyHint')}</p>
-      </div>
-    </main>
-  );
-}
+import { TransactionsScreen } from './TransactionsScreen';
+import { TransactionForm } from './TransactionForm';
 
 function AnalysisScreen() {
   return (
@@ -33,6 +19,26 @@ function AnalysisScreen() {
   );
 }
 
+function Toast() {
+  const { toast } = useApp();
+  if (!toast) return null;
+  return (
+    <div class="toast" role="status">
+      <span>{toast.message}</span>
+      {toast.onAction && (
+        <button
+          onClick={() => {
+            toast.onAction?.();
+            dismissToast();
+          }}
+        >
+          {toast.actionLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function App() {
   const { ready, settings, categories } = useApp();
   const route = useRoute();
@@ -40,18 +46,31 @@ export function App() {
   if (!ready || !settings) return <div class="splash">{t('common.loading')}</div>;
   if (!settings.onboardingDone && categories.length === 0) return <Onboarding />;
 
+  const isForm = route === '/new' || route.startsWith('/edit/');
   const inAnalysis = route === '/analysis';
+
+  let screen;
+  if (route === '/new') screen = <TransactionForm key="new" />;
+  else if (route.startsWith('/edit/')) screen = <TransactionForm key={route} editId={route.slice('/edit/'.length)} />;
+  else if (route === '/categories') screen = <CategoriesScreen />;
+  else if (route === '/settings') screen = <SettingsScreen />;
+  else if (inAnalysis) screen = <AnalysisScreen />;
+  else screen = <TransactionsScreen />;
+
   return (
-    <div class="app">
-      {route === '/categories' ? <CategoriesScreen /> : route === '/settings' ? <SettingsScreen /> : inAnalysis ? <AnalysisScreen /> : <TransactionsScreen />}
-      <nav class="tabbar" aria-label="Principal">
-        <button class={!inAnalysis ? 'active' : ''} aria-current={!inAnalysis ? 'page' : undefined} onClick={() => navigate('/')}>
-          <span>✍️</span>{t('nav.register')}
-        </button>
-        <button class={inAnalysis ? 'active' : ''} aria-current={inAnalysis ? 'page' : undefined} onClick={() => navigate('/analysis')}>
-          <span>📊</span>{t('nav.analysis')}
-        </button>
-      </nav>
+    <div class={'app' + (isForm ? ' no-tabs' : '')}>
+      {screen}
+      <Toast />
+      {!isForm && (
+        <nav class="tabbar" aria-label="Principal">
+          <button class={!inAnalysis ? 'active' : ''} aria-current={!inAnalysis ? 'page' : undefined} onClick={() => navigate('/')}>
+            <span>✍️</span>{t('nav.register')}
+          </button>
+          <button class={inAnalysis ? 'active' : ''} aria-current={inAnalysis ? 'page' : undefined} onClick={() => navigate('/analysis')}>
+            <span>📊</span>{t('nav.analysis')}
+          </button>
+        </nav>
+      )}
     </div>
   );
 }
