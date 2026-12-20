@@ -77,6 +77,12 @@ export async function updateTransaction(id: string, patch: Partial<Omit<Transact
 
 export const deleteTransaction = (id: string) => db.transactions.delete(id);
 
+/** Apaga várias de uma vez (atómico). */
+export const deleteTransactions = (ids: string[]) => db.transactions.bulkDelete(ids);
+
+/** Repõe várias transações apagadas (usado pelo "Desfazer" do apagar em lote). */
+export const restoreTransactions = (txs: Transaction[]) => db.transactions.bulkPut(txs);
+
 /** Repõe uma transação apagada (usado pelo "Desfazer"). */
 export const restoreTransaction = (tx: Transaction) => db.transactions.put(tx);
 

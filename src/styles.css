@@ -240,3 +240,22 @@ input[type='search'], input[type='date'] {
 
 .uncat-btn { width: 100%; margin-bottom: 12px; border-color: var(--danger); color: var(--danger); font-weight: 600; }
 .uncat-btn.on { background: var(--danger); color: #fff; }
+
+/* ---- Selecao multipla e filtros na lista ---- */
+.filters { display: flex; gap: 8px; margin-bottom: 8px; }
+.filters .search { flex: 1; min-width: 0; margin-bottom: 0; }
+.filters .cat-filter { flex: 0 0 42%; min-width: 0; margin-top: 0; }
+.results { margin: 0 0 10px 4px; }
+.selbar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: sticky; top: 0; z-index: 7;
+  background: var(--surface); border: 1px solid var(--primary); border-radius: var(--radius);
+  padding: 8px 10px; margin-bottom: 12px;
+  top: env(safe-area-inset-top);
+}
+.btn.small.danger:disabled { opacity: .4; }
+.tx-row.sel { background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.check {
+  flex: none; width: 24px; height: 24px; border-radius: 6px; border: 2px solid var(--muted);
+  display: grid; place-items: center; font-weight: 700; line-height: 1; color: var(--primary-text);
+}
+.check.on { background: var(--primary); border-color: var(--primary); }
