@@ -1,0 +1,45 @@
+import Dexie, { type Table } from 'dexie';
+import type {
+  Category,
+  CategoryRule,
+  FxRate,
+  ImportBatch,
+  ImportProfile,
+  Settings,
+  Transaction,
+} from './types';
+
+export class AppDB extends Dexie {
+  transactions!: Table<Transaction, string>;
+  categories!: Table<Category, string>;
+  rules!: Table<CategoryRule, string>;
+  profiles!: Table<ImportProfile, string>;
+  batches!: Table<ImportBatch, string>;
+  fxRates!: Table<FxRate, string>;
+  settings!: Table<Settings, string>;
+
+  constructor(name = 'expense-tracker') {
+    super(name);
+
+    // Versão 1. Para alterar o esquema: acrescentar this.version(2).stores({...}).upgrade(tx => ...)
+    // e NUNCA editar as versões anteriores. Atualizar SCHEMA_VERSION e docs/data-model.md.
+    this.version(1).stores({
+      transactions: 'id, date, categoryId, type, importHash, importBatchId, source, fxPending',
+      categories: 'id, order',
+      rules: 'id, &merchant, categoryId',
+      profiles: 'id, headerSignature',
+      batches: 'id, importedAt',
+      fxRates: 'date',
+      settings: 'id',
+    });
+  }
+}
+
+export let db = new AppDB();
+
+/** Só para testes: substitui a base por uma com outro nome. */
+export function resetDbForTests(name: string): AppDB {
+  db.close();
+  db = new AppDB(name);
+  return db;
+}
