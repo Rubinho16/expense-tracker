@@ -55,7 +55,7 @@ export function ImportScreen() {
   };
 
   if (phase.kind === 'validate') {
-    return <ValidationWindow initial={phase.draft} onFinished={() => navigate('/')} />;
+    return <ValidationWindow initial={phase.draft} onFinished={() => navigate('/')} onExit={() => navigate('/')} />;
   }
   if (phase.kind === 'mapping') {
     return (

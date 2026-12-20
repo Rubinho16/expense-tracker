@@ -237,3 +237,6 @@ input[type='search'], input[type='date'] {
   .v-pills { display: contents; }
   .v-reason { grid-column: 1 / -1; }
 }
+
+.uncat-btn { width: 100%; margin-bottom: 12px; border-color: var(--danger); color: var(--danger); font-weight: 600; }
+.uncat-btn.on { background: var(--danger); color: #fff; }

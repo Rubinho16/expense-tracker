@@ -7,6 +7,8 @@ import { needsCategory } from './draftOps';
 
 export interface AcceptSummary {
   imported: number;
+  /** Importadas sem categoria (stand-by), para classificar mais tarde. */
+  standby: number;
   duplicatesIgnored: number;
   ignored: number;
   errors: number;
@@ -24,9 +26,14 @@ export class UnclassifiedError extends Error {
  * Passo 6 e 7 do fluxo: grava tudo de uma vez (atómico) e aprende com as decisões.
  * `reasonText` converte o motivo estruturado da linha em texto legível (no idioma atual).
  */
-export async function acceptDraft(draft: ImportDraft, reasonText: (r: DraftRow) => string): Promise<AcceptSummary> {
+export async function acceptDraft(
+  draft: ImportDraft,
+  reasonText: (r: DraftRow) => string,
+  opts: { allowUnclassified?: boolean } = {},
+): Promise<AcceptSummary> {
+  // Linhas sem categoria só entram se o utilizador escolheu deixá-las em stand-by.
   const blocking = draft.rows.filter(needsCategory).length;
-  if (blocking > 0) throw new UnclassifiedError(blocking);
+  if (blocking > 0 && !opts.allowUnclassified) throw new UnclassifiedError(blocking);
 
   return db.transaction('rw', [db.transactions, db.batches, db.profiles, db.rules, db.drafts], async () => {
     const now = nowIso();
@@ -92,6 +99,7 @@ export async function acceptDraft(draft: ImportDraft, reasonText: (r: DraftRow) 
 
     return {
       imported: txs.length,
+      standby: toSave.filter(needsCategory).length,
       duplicatesIgnored: duplicates,
       ignored,
       errors: draft.errors.length,

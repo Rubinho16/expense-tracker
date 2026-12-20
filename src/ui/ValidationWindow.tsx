@@ -15,7 +15,7 @@ import { Sheet } from './Sheet';
 const LEVEL_ICON = { high: '✅', medium: '🟡', low: '🔴' } as const;
 const TYPES: TxType[] = ['expense', 'income', 'transfer'];
 
-export function ValidationWindow(props: { initial: ImportDraft; onFinished: () => void }) {
+export function ValidationWindow(props: { initial: ImportDraft; onFinished: () => void; onExit: () => void }) {
   const { categories } = useApp();
   const lang = getLanguage();
   const [draft, setDraft] = useState(props.initial);
@@ -25,6 +25,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const [similar, setSimilar] = useState<{ ids: string[]; categoryId: string; merchant: string } | null>(null);
   const [openReasons, setOpenReasons] = useState<Set<string>>(new Set());
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmStandby, setConfirmStandby] = useState(false);
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<AcceptSummary | null>(null);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
@@ -85,11 +86,19 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
     }
   };
 
+  /** Sair sem perder nada: grava o rascunho e volta à lista. */
+  const leave = async () => {
+    finished.current = true;
+    await saveDraft(latest.current);
+    props.onExit();
+  };
+
   const accept = async () => {
     setBusy(true);
+    setConfirmStandby(false);
     try {
       finished.current = true;
-      const res = await acceptDraft(draft, (r) => reasonText(r.reason, categories));
+      const res = await acceptDraft(draft, (r) => reasonText(r.reason, categories), { allowUnclassified: true });
       bumpData();
       setSummary(res);
     } catch (e) {
@@ -127,6 +136,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   return (
     <main class="screen wide validation">
       <header class="screen-head">
+        <button class="icon-btn" aria-label={t('v.exit')} title={t('v.exit')} onClick={() => void leave()}>←</button>
         <h1>{t('import.title')}</h1>
         <span class="muted small-text">{draft.fileName}</span>
       </header>
@@ -224,11 +234,15 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
         <button class="btn" onClick={() => setConfirmCancel(true)} disabled={busy}>{t('v.cancel')}</button>
         <div class="vaccept">
           {s.blocking > 0 && (
-            <span class="error small-text" role="status">
+            <span class="muted small-text" role="status">
               {s.blocking === 1 ? t('v.missingOne') : t('v.missingMany', { n: s.blocking })}
             </span>
           )}
-          <button class="btn primary" disabled={busy || s.blocking > 0 || s.included === 0} onClick={() => void accept()}>
+          <button
+            class="btn primary"
+            disabled={busy || s.included === 0}
+            onClick={() => (s.blocking > 0 ? setConfirmStandby(true) : void accept())}
+          >
             {busy ? t('v.accepting') : t('v.accept', { n: s.included })}
           </button>
         </div>
@@ -310,6 +324,18 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
         </Sheet>
       )}
 
+      {confirmStandby && (
+        <Sheet title={t('v.standbyTitle', { n: s.blocking })} onClose={() => setConfirmStandby(false)}>
+          <div class="form">
+            <p>{t('v.standbyText')}</p>
+            <div class="actions">
+              <button class="btn primary" onClick={() => void accept()}>{t('v.standbyYes')}</button>
+              <button class="btn" onClick={() => setConfirmStandby(false)}>{t('v.keep')}</button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+
       {confirmCancel && (
         <Sheet title={t('v.cancelTitle')} onClose={() => setConfirmCancel(false)}>
           <div class="form">
@@ -326,6 +352,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
         <Sheet title={t('v.doneTitle')} onClose={props.onFinished}>
           <div class="form">
             <p>{t('v.doneText', { imported: summary.imported, dups: summary.duplicatesIgnored, rules: summary.rulesLearned })}</p>
+            {summary.standby > 0 && <p class="muted">{t('v.doneStandby', { n: summary.standby })}</p>}
             <button class="btn primary" onClick={props.onFinished}>{t('v.done')}</button>
           </div>
         </Sheet>

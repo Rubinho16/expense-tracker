@@ -278,6 +278,19 @@ describe('importação completa (critérios 5, 8, 9, 10, 11 e 15)', () => {
     expect(await db.rules.count()).toBe(0);
   });
 
+  it('stand-by: aceitar com linhas por classificar importa-as sem categoria e não cria regras para elas', async () => {
+    const d = await build();
+    const sum = await acceptDraft(d, reason, { allowUnclassified: true });
+    expect(sum).toMatchObject({ imported: 15, standby: 12 });
+    const txs = await listTransactions();
+    expect(txs.filter((t) => !t.categoryId && t.type !== 'transfer').length).toBe(12);
+    expect(txs.filter((t) => t.type === 'transfer').length).toBe(3);
+    expect(await db.rules.count()).toBe(0);
+    // classificar mais tarde ensina a regra
+    await learnFromEdit('MERCADONA', null, 'expense'); // sem categoria: não cria regra
+    expect(await db.rules.count()).toBe(0);
+  });
+
   const classifyAll = async (d: ImportDraft) => {
     const cat = await createCategory({ name: 'Geral' });
     const sup = await createCategory({ name: 'Supermercado' });

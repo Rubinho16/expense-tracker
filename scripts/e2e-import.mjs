@@ -1,6 +1,9 @@
 // E2E da importação de CSV. Requer `npm run build` + `npx vite preview --port 4173` a correr.
 import { chromium } from 'playwright-core';
 import { fileURLToPath } from 'node:url';
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
 const CHROME = process.env.CHROME ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
@@ -37,8 +40,8 @@ console.log('info  ' + c);
 ok(c.includes('17 linhas'), '17 linhas (14 + 2 ignoradas + 1 comissão)');
 ok(c.includes('3 alta') && c.includes('12 por classificar'), '3 alta (Topup/Exchange) e 12 por classificar');
 ok(c.includes('2 ignoradas') && c.includes('0 duplicadas') && c.includes('0 erros'), '2 ignoradas, 0 duplicadas, 0 erros');
-ok(await page.isDisabled('.vfooter .btn.primary'), 'Aceitar desativado');
-ok((await page.innerText('.vaccept')).includes('Faltam classificar 12 linhas'), 'mensagem "Faltam classificar 12 linhas"');
+ok(!(await page.isDisabled('.vfooter .btn.primary')), 'Aceitar disponível mesmo com linhas por classificar');
+ok((await page.innerText('.vaccept')).includes('12 linhas por classificar'), 'mensagem "12 linhas por classificar"');
 ok((await page.locator('.vrow').first().getAttribute('class')).includes('lv-low'), 'a lista abre com as de baixa confiança primeiro');
 
 // 2. Classificar uma Mercadona + "aplicar às semelhantes"
@@ -119,9 +122,48 @@ ok((await page.locator('.list .tx-row').count()) === 9, '9 regras na lista');
 await page.fill('input.search', 'mercadona');
 ok((await page.innerText('.list')).includes('MERCADONA') && (await page.innerText('.list')).includes('4× confirmada'), 'regra MERCADONA confirmada 4×');
 
-// 11. Nova importação: Mercadona já aparece a alta
-await page.goto(APP);
+// 11. Stand-by: sair a meio, voltar, e importar com linhas por classificar
+await page.evaluate(() => (location.hash = '/'));
+await page.reload();
 await page.waitForSelector('h1:has-text("Transações")');
+const csvPath = join(tmpdir(), 'e2e-standby.csv');
+writeFileSync(
+  csvPath,
+  'Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\n' +
+    'Card Payment,Current,2027-01-02 10:00:00,2027-01-03 10:00:00,Mercadona,-10.00,0.00,EUR,COMPLETED,500.00\n' +
+    'Card Payment,Current,2027-01-03 10:00:00,2027-01-04 10:00:00,Loja Um,-20.00,0.00,EUR,COMPLETED,480.00\n' +
+    'Card Payment,Current,2027-01-04 10:00:00,2027-01-05 10:00:00,Loja Dois,-30.00,0.00,EUR,COMPLETED,450.00\n',
+);
+await page.click('button:has-text("Importar CSV")');
+await page.setInputFiles('input[type=file]', csvPath);
+await page.waitForSelector('.counters');
+c = await counters();
+ok(c.includes('2 por classificar') && c.includes('1 alta'), 'Mercadona já aprendida (alta); 2 lojas novas por classificar: ' + c);
+await page.click('button[aria-label^="Sair"]');
+await page.waitForSelector('.pending');
+ok(true, 'botão ← sai da validação e deixa o rascunho guardado');
+await page.click('.pending button:has-text("Continuar")');
+await page.waitForSelector('.counters');
+ok((await counters()).includes('2 por classificar'), 'ao continuar, o rascunho está igual');
+await page.click('.vfooter .btn.primary');
+await page.waitForSelector('.sheet:has-text("Importar com 2 por classificar?")');
+ok(true, 'pergunta se quer importar com 2 em stand-by');
+await page.click('.sheet button:has-text("Importar e classificar depois")');
+await page.waitForSelector('.sheet:has-text("Importação concluída")');
+ok((await page.innerText('.sheet')).includes('2 ficaram por classificar'), 'resumo indica 2 por classificar');
+await page.click('.sheet button:has-text("Concluir")');
+await page.waitForSelector('.uncat-btn');
+ok((await page.innerText('.uncat-btn')).includes('2 por classificar'), 'aviso "2 por classificar" na lista');
+await page.click('.uncat-btn');
+ok((await page.locator('.tx-row').count()) === 2, 'filtro mostra só as 2 em stand-by');
+
+// classificar uma delas mais tarde
+await page.locator('.tx-row').first().click();
+await page.waitForSelector('text=Editar transação');
+await page.click('button.chip:has-text("Casa")');
+await page.click('button[type=submit]');
+await page.waitForSelector('.uncat-btn');
+ok((await page.innerText('.uncat-btn')).includes('1 por classificar'), 'depois de classificar, ficam 1 por classificar');
 
 await browser.close();
 if (problems.length) {

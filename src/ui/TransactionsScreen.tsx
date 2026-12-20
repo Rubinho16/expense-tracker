@@ -56,6 +56,7 @@ export function TransactionsScreen() {
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const [pending, setPending] = useState<ImportDraft | null>(null);
+  const [onlyUncat, setOnlyUncat] = useState(false);
 
   useEffect(() => {
     listTransactions().then(setAll);
@@ -64,9 +65,18 @@ export function TransactionsScreen() {
 
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
+  // Transações em stand-by: importadas sem categoria (as transferências não precisam de categoria).
+  const uncatCount = useMemo(() => (all ?? []).filter((tx) => !tx.categoryId && tx.type !== 'transfer').length, [all]);
+  const showUncat = onlyUncat && uncatCount > 0;
+
   const filtered = useMemo(
-    () => (all ?? []).filter((tx) => !query.trim() || matches(tx, tx.categoryId ? catById.get(tx.categoryId) : undefined, query)),
-    [all, query, catById],
+    () =>
+      (all ?? []).filter(
+        (tx) =>
+          (!showUncat || (!tx.categoryId && tx.type !== 'transfer')) &&
+          (!query.trim() || matches(tx, tx.categoryId ? catById.get(tx.categoryId) : undefined, query)),
+      ),
+    [all, query, catById, showUncat],
   );
   const shown = filtered.slice(0, limit);
 
@@ -108,6 +118,13 @@ export function TransactionsScreen() {
       )}
 
       <button class="btn import-btn" onClick={() => navigate('/import')}>⬆ {t('import.button')}</button>
+
+      {uncatCount > 0 && (
+        <button class={'btn uncat-btn' + (showUncat ? ' on' : '')} aria-pressed={showUncat} onClick={() => setOnlyUncat(!showUncat)}>
+          🔴 {t('tx.uncatBanner', { n: uncatCount })}
+          {showUncat ? ` · ${t('tx.uncatShowAll')}` : ''}
+        </button>
+      )}
 
       {all && all.length > 0 && (
         <input
