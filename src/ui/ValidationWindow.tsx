@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, getLanguage, type Key } from '../i18n';
 import type { CategoryRule, DraftRow, ImportDraft, TxType } from '../data/types';
-import { categoryUsageCounts, deleteDraft, listRules, saveDraft, upsertDescriptionRule } from '../data/repository';
+import { categoryUsageCounts, createCategory, deleteDraft, listCategories, listRules, saveDraft, upsertDescriptionRule } from '../data/repository';
+import { suggestEmoji } from '../domain/emoji';
+import { COLORS } from './categoryDefaults';
 import { formatMoney } from '../domain/money';
 import { closeDraft, commitRows, isValidatable } from '../import/accept';
 import {
-  csvDescription, effectiveLevel, filterRows, needsCategory, renameRows, sameDescriptionRows, setCategory, setIncluded, setType, similarRows, stats,
+  csvDescription, effectiveLevel, filterRows, missingCategories, needsCategory, renameRows, resolveFileCategories, sameDescriptionRows, setCategory,
+  setIncluded, setType, similarRows, stats,
   type Filter,
 } from '../import/draftOps';
-import { bumpData, showToast, useApp } from './store';
+import { bumpData, refreshCategories, showToast, useApp } from './store';
 import { CategoryChips } from './CategoryChips';
 import { ClearableInput } from './ClearableInput';
 import { categoryLabel } from '../domain/categories';
@@ -17,6 +20,8 @@ import { Sheet } from './Sheet';
 
 const LEVEL_ICON = { high: '✅', medium: '🟡', low: '🔴' } as const;
 const TYPES: TxType[] = ['expense', 'income', 'transfer'];
+/** Linhas mostradas de cada vez (ficheiros com milhares de linhas). */
+const PAGE = 200;
 
 interface Summary {
   imported: number;
@@ -45,6 +50,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const [catRules, setCatRules] = useState<CategoryRule[]>([]);
   const [descText, setDescText] = useState('');
   const [asRule, setAsRule] = useState(true);
+  const [limit, setLimit] = useState(PAGE);
 
   // Rascunho persistente: guarda depois de cada alteração e ao sair da página.
   const finished = useRef(false);
@@ -79,6 +85,36 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const byId = useMemo(() => new Map(draft.rows.map((r) => [r.id, r])), [draft]);
   const validatable = useMemo(() => draft.rows.filter(isValidatable), [draft]);
+  const missing = useMemo(() => missingCategories(draft), [draft]);
+  const shownRows = rows.slice(0, limit);
+  useEffect(() => setLimit(PAGE), [filter]);
+
+  /** Cria as categorias do ficheiro que faltam (principais primeiro) e classifica as linhas com elas. */
+  const createMissing = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      let cats = await listCategories();
+      let colorIdx = cats.filter((c) => !c.parentId).length;
+      const findTop = (name: string) => cats.find((c) => !c.parentId && c.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase());
+      for (const m of missing) {
+        let top = findTop(m.name);
+        if (!top) {
+          top = await createCategory({ name: m.name, icon: suggestEmoji(m.name) ?? '🏷️', color: COLORS[colorIdx++ % COLORS.length] });
+          cats = [...cats, top];
+        }
+        if (m.sub && !cats.some((c) => c.parentId === top!.id && c.name.trim().toLocaleLowerCase() === m.sub!.trim().toLocaleLowerCase())) {
+          const sub = await createCategory({ name: m.sub, parentId: top.id, icon: suggestEmoji(m.sub) ?? top.icon, color: top.color });
+          cats = [...cats, sub];
+        }
+      }
+      await refreshCategories();
+      setDraft(resolveFileCategories(draft, await listCategories()));
+      showToast(t('v.createdCats'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const toggleSel = (id: string) => {
     const n = new Set(selected);
@@ -217,6 +253,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
         {counter('low', 'v.low', s.low, '🔴')}
         {counter('ignored', 'v.ignored', s.ignored, '⏭')}
         {counter('duplicates', 'v.dup', s.duplicates, '♻️')}
+        {s.possibleDup > 0 && counter('possibleDup', 'v.possibleDups', s.possibleDup, '🔍')}
         {counter('errors', 'v.errors', s.errors, '⚠️')}
         {(draft.validated ?? 0) > 0 && <span class="counter static">✔ {t('v.validatedChip', { n: draft.validated ?? 0 })}</span>}
       </div>
@@ -226,6 +263,19 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
           ⚠️ {t('v.warning', { from: w.fromDate, to: w.toDate, currency: w.currency })}
         </p>
       ))}
+
+      {missing.length > 0 && (
+        <section class="card missing-cats" role="status">
+          <p>{missing.length === 1 ? t('v.missingCatsOne') : t('v.missingCatsMany', { n: missing.length })}</p>
+          <ul>
+            {missing.slice(0, 12).map((m) => (
+              <li key={m.name + '|' + (m.sub ?? '')}>{t('v.missingCatLine', { name: m.sub ? `${m.name} › ${m.sub}` : m.name, n: m.count })}</li>
+            ))}
+            {missing.length > 12 && <li>…</li>}
+          </ul>
+          <button class="btn primary small" disabled={busy} onClick={() => void createMissing()}>{t('v.createCats')}</button>
+        </section>
+      )}
 
       {selected.size > 0 && (
         <div class="bulkbar" role="toolbar">
@@ -267,7 +317,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
             </div>
           )}
           <ul class="vlist">
-            {rows.map((r) => {
+            {shownRows.map((r) => {
               const lv = effectiveLevel(r);
               const cat = r.categoryId ? catById.get(r.categoryId) : undefined;
               return (
@@ -280,13 +330,21 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                       <span class="muted small-text renamed">✎ {t('v.original', { text: r.originalDescription })}{r.descriptionRuleId ? ` · ${t('v.byRule')}` : ''}</span>
                     )}
                     <span class="muted small-text">{r.merchant}</span>
-                    {r.possibleManualDuplicateId && <span class="badge warnb">{t('v.possibleDup')}</span>}
+                    {r.possibleManualDuplicateId && (
+                      <span class="badge warnb">{draft.duplicateScope === 'all' ? t('v.possibleDupAny') : t('v.possibleDup')}</span>
+                    )}
                   </span>
                   <span class="v-amount">{money(r)}</span>
                   <span class="v-pills">
                     <button class="pill" onClick={() => openEditor([r.id])} aria-label={t('v.type')}>{t(`type.${r.type}` as Key)}</button>
                     <button class={'pill cat' + (needsCategory(r) ? ' missing' : '')} onClick={() => openEditor([r.id])} aria-label={t('v.category')}>
-                      {cat ? `${cat.icon} ${categoryLabel(catById, cat.id)}` : r.type === 'transfer' ? '↔' : t('v.noCategory')}
+                      {cat
+                        ? `${cat.icon} ${categoryLabel(catById, cat.id)}`
+                        : r.type === 'transfer'
+                          ? '↔'
+                          : r.fileCategory
+                            ? t('v.fileCategory', { name: r.fileCategory.sub ? `${r.fileCategory.name} › ${r.fileCategory.sub}` : r.fileCategory.name })
+                            : t('v.noCategory')}
                     </button>
                     <button class={`pill badge lv-${lv}`} onClick={() => toggleReason(r.id)} aria-expanded={openReasons.has(r.id)}>
                       {LEVEL_ICON[lv]} {t(`level.${lv}` as Key)}
@@ -314,6 +372,9 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
               );
             })}
           </ul>
+          {rows.length > limit && (
+            <button class="btn more-btn" onClick={() => setLimit(limit + PAGE)}>{t('v.more', { n: rows.length - limit })}</button>
+          )}
           {rows.length === 0 && <p class="muted">{t('v.noRows')}</p>}
         </>
       )}

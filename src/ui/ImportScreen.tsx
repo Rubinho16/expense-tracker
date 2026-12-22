@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { t, getLanguage } from '../i18n';
 import type { ImportDraft, ImportProfile } from '../data/types';
-import { deleteDraft, getDraft, listDescriptionRules, listProfiles, listRules, saveDraft, saveProfile } from '../data/repository';
-import { applyDescriptionRules } from '../import/draftOps';
+import { deleteDraft, getDraft, listCategories, listDescriptionRules, listProfiles, listRules, saveDraft, saveProfile } from '../data/repository';
+import { applyDescriptionRules, resolveFileCategories } from '../import/draftOps';
+import type { RawTable } from '../import/csv';
+import { TemplateButton } from './TemplateButton';
 import { decodeCsv, detectFormat, findProfile, readTable, type Detection } from '../import/csv';
 import { buildDraft } from '../import/draft';
 import { navigate } from './store';
@@ -26,15 +28,16 @@ export function ImportScreen() {
       const d = await getDraft();
       if (!d) return setPhase({ kind: 'pick' });
       // Regras de descrição criadas entretanto também se aplicam às linhas por validar.
-      const next = applyDescriptionRules(d, await listDescriptionRules(), await listRules());
+      // ...e as categorias do ficheiro que, entretanto, já existam.
+      const next = resolveFileCategories(applyDescriptionRules(d, await listDescriptionRules(), await listRules()), await listCategories());
       if (next !== d) await saveDraft(next);
       setPhase({ kind: 'validate', draft: next });
     })();
   }, []);
 
-  const startWith = async (fileName: string, text: string, profile: ImportProfile) => {
+  const startWith = async (fileName: string, text: string, profile: ImportProfile, table?: RawTable) => {
     setPhase({ kind: 'working' });
-    const draft = await buildDraft({ fileName, text, profile, language: getLanguage() });
+    const draft = await buildDraft({ fileName, text, table, profile, language: getLanguage() });
     if (draft.rows.length === 0 && draft.errors.length === 0) {
       setError(t('import.noData'));
       return setPhase({ kind: 'pick' });
@@ -47,7 +50,19 @@ export function ImportScreen() {
     setError('');
     setPhase({ kind: 'working' });
     try {
-      const { text, encoding } = decodeCsv(new Uint8Array(await file.arrayBuffer()));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // Ficheiros Excel: a biblioteca só é carregada quando é precisa.
+      const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
+      if (isZip || /\.xlsx$/i.test(file.name)) {
+        const { readXlsxTable } = await import('../import/xlsxImport');
+        const x = await readXlsxTable(bytes, file.name);
+        if (!x.ok) {
+          setError(t(x.reason === 'empty' ? 'import.xlsxEmpty' : 'import.xlsxNotTemplate'));
+          return setPhase({ kind: 'pick' });
+        }
+        return await startWith(file.name, '', x.profile, x.table);
+      }
+      const { text, encoding } = decodeCsv(bytes);
       const table = readTable(text);
       if (table.rows.length === 0) {
         setError(t('import.noData'));
@@ -94,7 +109,7 @@ export function ImportScreen() {
             ref={input}
             type="file"
             class="sr-only"
-            accept=".csv,text/csv,text/plain,.txt"
+            accept=".csv,text/csv,text/plain,.txt,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             aria-label={t('import.choose')}
             onChange={(e) => {
               const f = e.currentTarget.files?.[0];
@@ -104,6 +119,9 @@ export function ImportScreen() {
           />
           <button class="btn primary" onClick={() => input.current?.click()}>{t('import.choose')}</button>
           {error && <p class="error" role="alert">{error}</p>}
+          <h2 class="tpl-title">{t('tpl.title')}</h2>
+          <p class="muted small-text">{t('tpl.text')}</p>
+          <TemplateButton />
         </div>
       )}
     </main>

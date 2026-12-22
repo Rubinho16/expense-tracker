@@ -1,5 +1,6 @@
 /** Operações puras sobre o rascunho (a janela de validação usa-as e guarda o resultado). */
-import type { CategoryRule, ConfidenceLevel, DescriptionRule, DraftRow, ImportDraft, TxType } from '../data/types';
+import type { Category, CategoryRule, ConfidenceLevel, DescriptionRule, DraftRow, ImportDraft, TxType } from '../data/types';
+import { categoryLabel, resolveCategoryName } from '../domain/categories';
 import { classify, typeHint } from '../domain/classify';
 import { descKey, findDescriptionRule } from '../domain/descriptionRules';
 import { normalizeMerchant } from '../domain/merchant';
@@ -19,6 +20,8 @@ export interface DraftStats {
   ignored: number;
   duplicates: number;
   errors: number;
+  /** Linhas parecidas com transações já registadas (mesmo montante, ±2 dias). */
+  possibleDup: number;
   included: number;
   /** Linhas incluídas que ainda precisam de categoria. */
   blocking: number;
@@ -27,10 +30,11 @@ export interface DraftStats {
 export function stats(d: ImportDraft): DraftStats {
   const s: DraftStats = {
     total: d.rows.length + d.errors.length,
-    high: 0, medium: 0, low: 0, ignored: 0, duplicates: 0, errors: d.errors.length, included: 0, blocking: 0,
+    high: 0, medium: 0, low: 0, ignored: 0, duplicates: 0, errors: d.errors.length, possibleDup: 0, included: 0, blocking: 0,
   };
   for (const r of d.rows) {
     if (r.origin === 'duplicate') s.duplicates++;
+    if (r.possibleManualDuplicateId && r.origin === 'ok') s.possibleDup++;
     if (isIgnoredView(r)) s.ignored++;
     if (!r.included) continue;
     s.included++;
@@ -48,12 +52,19 @@ const map = (d: ImportDraft, ids: string[], fn: (r: DraftRow) => DraftRow): Impo
 
 const manual = { key: 'reason.manual' } as const;
 
+const dropFileCategory = (r: DraftRow): DraftRow => {
+  if (!r.fileCategory) return r;
+  const next = { ...r };
+  delete next.fileCategory;
+  return next;
+};
+
 export const setCategory = (d: ImportDraft, ids: string[], categoryId: string): ImportDraft =>
-  map(d, ids, (r) => ({ ...r, categoryId, confidence: 1, level: 'high', reason: { ...manual } }));
+  map(d, ids, (r) => ({ ...dropFileCategory(r), categoryId, confidence: 1, level: 'high', reason: { ...manual } }));
 
 export const setType = (d: ImportDraft, ids: string[], type: TxType): ImportDraft =>
   map(d, ids, (r) => ({
-    ...r,
+    ...(type === 'transfer' ? dropFileCategory(r) : r),
     type,
     typeTouched: true,
     categoryId: type === 'transfer' ? null : r.categoryId,
@@ -72,7 +83,7 @@ export function sortForReview(rows: DraftRow[]): DraftRow[] {
   return [...rows].sort((a, b) => score(a) - score(b) || a.line - b.line);
 }
 
-export type Filter = 'review' | 'high' | 'medium' | 'low' | 'ignored' | 'duplicates' | 'errors';
+export type Filter = 'review' | 'high' | 'medium' | 'low' | 'ignored' | 'duplicates' | 'possibleDup' | 'errors';
 
 export function filterRows(d: ImportDraft, f: Filter): DraftRow[] {
   switch (f) {
@@ -80,6 +91,7 @@ export function filterRows(d: ImportDraft, f: Filter): DraftRow[] {
     case 'high': case 'medium': case 'low': return sortForReview(d.rows.filter((r) => r.included && effectiveLevel(r) === f));
     case 'ignored': return d.rows.filter(isIgnoredView);
     case 'duplicates': return d.rows.filter((r) => r.origin === 'duplicate');
+    case 'possibleDup': return d.rows.filter((r) => r.possibleManualDuplicateId && r.origin === 'ok');
     case 'errors': return [];
   }
 }
@@ -122,7 +134,8 @@ export function renameRows(d: ImportDraft, ids: string[], description: string, c
       else base.originalDescription = original;
       if (ruleId) base.descriptionRuleId = ruleId;
       else delete base.descriptionRuleId;
-      if (r.reason.key === 'reason.manual' || r.typeTouched) return base; // respeita o que o utilizador já escolheu
+      // respeita o que o utilizador (ou o ficheiro) já escolheu
+      if (r.reason.key === 'reason.manual' || r.reason.key === 'reason.fromFile' || r.fileCategory || r.typeTouched) return base;
       const c = classify({ merchant, amount: r.amount, hint: typeHint(r.typeRaw, r.amount, d.profile.options.transferTypes, hasTypeColumn) }, catRules);
       return {
         ...base,
@@ -153,4 +166,56 @@ export function applyDescriptionRules(d: ImportDraft, descRules: DescriptionRule
     out = renameRows(out, [r.id], rule.replacement, catRules, rule.id);
   }
   return out;
+}
+
+/* ───────────── Categorias indicadas no ficheiro ───────────── */
+
+export interface MissingCategory {
+  name: string;
+  sub: string | null;
+  /** Quantas linhas usam esta categoria. */
+  count: number;
+}
+
+const mKey = (m: { name: string; sub: string | null }) =>
+  `${m.name}|${m.sub ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+
+/** Categorias do ficheiro que ainda não existem na app (sem repetidos, por ordem de uso). */
+export function missingCategories(d: ImportDraft): MissingCategory[] {
+  const m = new Map<string, MissingCategory>();
+  for (const r of d.rows) {
+    if (!r.fileCategory) continue;
+    const k = mKey(r.fileCategory);
+    const cur = m.get(k);
+    if (cur) cur.count++;
+    else m.set(k, { ...r.fileCategory, count: 1 });
+  }
+  return [...m.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+/**
+ * Depois de criar categorias: as linhas com categoria do ficheiro por resolver passam a tê-la.
+ * Devolve o mesmo objeto se nada mudou.
+ */
+export function resolveFileCategories(d: ImportDraft, cats: Category[]): ImportDraft {
+  if (!d.rows.some((r) => r.fileCategory)) return d;
+  const byId = new Map(cats.map((c) => [c.id, c]));
+  let changed = false;
+  const rows = d.rows.map((r) => {
+    if (!r.fileCategory) return r;
+    const res = resolveCategoryName(cats, r.fileCategory.name, r.fileCategory.sub);
+    if (!res || !('id' in res)) return r;
+    changed = true;
+    const next: DraftRow = {
+      ...r,
+      categoryId: res.id,
+      suggestedCategoryId: res.id,
+      confidence: 1,
+      level: 'high',
+      reason: { key: 'reason.fromFile', params: { name: categoryLabel(byId, res.id) } },
+    };
+    delete next.fileCategory;
+    return next;
+  });
+  return changed ? { ...d, rows } : d;
 }

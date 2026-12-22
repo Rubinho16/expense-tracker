@@ -17,6 +17,8 @@ const FIELDS: { key: ColKey; label: Parameters<typeof t>[0]; required?: boolean 
   { key: 'type', label: 'mapping.col.type' },
   { key: 'state', label: 'mapping.col.state' },
   { key: 'balance', label: 'mapping.col.balance' },
+  { key: 'category', label: 'mapping.col.category' },
+  { key: 'subcategory', label: 'mapping.col.subcategory' },
 ];
 
 /** Confirmação do formato de um CSV novo. Acontece uma única vez: o perfil fica guardado. */
@@ -58,6 +60,7 @@ export function MappingForm(props: {
         transferTypes: [],
         feeHandling: map.fee ? 'separate-expense' : 'ignore',
         defaultCurrency: map.currency ? undefined : defaultCurrency,
+        typeValues: 'app',
       },
       updatedAt: nowIso(),
     });

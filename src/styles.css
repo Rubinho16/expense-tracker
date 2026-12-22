@@ -333,3 +333,10 @@ input[type='search'], input[type='date'] {
 .cat-tree .row .icon-btn { min-width: 34px; padding: 0; font-size: 1rem; }
 .cat-tree .row .grow { padding: 0 6px; }
 .emoji-grid { max-height: 154px; overflow-y: auto; padding: 2px; }
+
+/* ---- Importar Excel ---- */
+.tpl-title { margin-top: 12px; }
+.missing-cats { border-color: #eab308; }
+.missing-cats p { margin: 0 0 6px; }
+.missing-cats ul { margin: 0 0 10px; padding-left: 1.2rem; }
+.more-btn { width: 100%; margin-top: 10px; }

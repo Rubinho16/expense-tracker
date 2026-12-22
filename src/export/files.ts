@@ -1,7 +1,7 @@
 import { todayIso } from '../domain/clock';
 import { buildBackupZip, collectBackupData } from './backup';
 import { backupFileName, XLSX_MIME, xlsxFileName, ZIP_MIME } from './share';
-import { buildXlsx, type XlsxLabels } from './xlsx';
+import type { XlsxLabels } from './xlsx';
 
 export type ExportChoice = 'excel' | 'backup' | 'both';
 
@@ -16,6 +16,7 @@ export async function prepareExport(choice: ExportChoice, labels: XlsxLabels): P
   const day = todayIso();
   const files: File[] = [];
   if (choice === 'excel' || choice === 'both') {
+    const { buildXlsx } = await import('./xlsx'); // carregado só quando é preciso
     const bytes = await buildXlsx({ transactions: data.transactions, categories: data.categories, labels });
     files.push(new File([bytes as BlobPart], xlsxFileName(day), { type: XLSX_MIME }));
   }

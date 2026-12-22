@@ -1,11 +1,12 @@
 import type { DraftRow, ImportDraft, ImportProfile, Language, Transaction } from '../data/types';
-import { findExistingHashes, listDescriptionRules, listManualTransactions, listRules } from '../data/repository';
+import { findExistingHashes, listCategories, listDescriptionRules, listManualTransactions, listRules, listTransactions } from '../data/repository';
+import { categoryLabel, resolveCategoryName } from '../domain/categories';
 import { classify, typeHint } from '../domain/classify';
 import { nowIso, todayIso } from '../domain/clock';
 import { convertToBase, getQuote } from '../domain/fx';
 import { sha256Hex } from '../domain/hash';
 import { normalizeMerchant } from '../domain/merchant';
-import { parseRows, readTable, type ParsedRow } from './csv';
+import { parseRows, readTable, type ParsedRow, type RawTable } from './csv';
 import { applyDescriptionRules } from './draftOps';
 
 export const FEE_MERCHANT = 'COMISSAO';
@@ -13,14 +14,28 @@ const feeLabel = (lang: Language) => (lang === 'en' ? 'Fee' : 'Comissão');
 
 const dayDiff = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 
-function possibleManualDuplicate(row: { amount: number; currency: string; date: string }, manual: Transaction[]): string | null {
-  const hit = manual.find((m) => m.currency === row.currency && Math.abs(m.amount - row.amount) < 0.005 && dayDiff(m.date, row.date) <= 2);
+/** Índice por moeda e montante, para procurar possíveis duplicados depressa (ficheiros com milhares de linhas). */
+function duplicateIndex(txs: Transaction[]): Map<string, Transaction[]> {
+  const m = new Map<string, Transaction[]>();
+  for (const t of txs) {
+    const k = `${t.currency}|${t.amount.toFixed(2)}`;
+    const list = m.get(k);
+    if (list) list.push(t);
+    else m.set(k, [t]);
+  }
+  return m;
+}
+
+function possibleDuplicate(row: { amount: number; currency: string; date: string }, index: Map<string, Transaction[]>): string | null {
+  const hit = index.get(`${row.currency}|${row.amount.toFixed(2)}`)?.find((m) => dayDiff(m.date, row.date) <= 2);
   return hit?.id ?? null;
 }
 
 export interface BuildArgs {
   fileName: string;
-  text: string;
+  /** CSV em texto, ou uma tabela já lida (Excel). */
+  text?: string;
+  table?: RawTable;
   profile: ImportProfile;
   language: Language;
   today?: string;
@@ -33,11 +48,17 @@ export interface BuildArgs {
 export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
   const { profile } = args;
   const today = args.today ?? todayIso();
-  const table = readTable(args.text, profile.delimiter);
+  const table = args.table ?? readTable(args.text ?? '', profile.delimiter);
   const parsed = parseRows(table, profile);
   const rules = await listRules();
-  const manual = await listManualTransactions();
-  const hasTypeColumn = !!profile.columnMap.type;
+  const categories = await listCategories();
+  const catById = new Map(categories.map((c) => [c.id, c]));
+  // Revolut: só se compara com as transações manuais. Outros ficheiros (outro Excel, outro banco) podem
+  // repetir transações já importadas, por isso compara-se com todas.
+  const duplicateScope: 'manual' | 'all' = profile.id === 'revolut' ? 'manual' : 'all';
+  const dupIndex = duplicateIndex(duplicateScope === 'manual' ? await listManualTransactions() : await listTransactions());
+  const appTypes = profile.options.typeValues === 'app';
+  const hasTypeColumn = !!profile.columnMap.type && !appTypes;
   const ignoreStates = new Set(profile.options.ignoreStates.map((s) => s.toUpperCase()));
 
   // Hashes (com contador para linhas idênticas no mesmo ficheiro).
@@ -59,7 +80,25 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
     const hint = o.isFee
       ? { type: 'expense' as const, forced: false, known: true, raw: null }
       : typeHint(p.typeRaw, o.amount, profile.options.transferTypes, hasTypeColumn);
-    const c = classify({ merchant: o.merchant, amount: o.amount, hint }, rules);
+    let c = classify({ merchant: o.merchant, amount: o.amount, hint }, rules);
+    // Tipo indicado no ficheiro (modo 'app').
+    const explicit = o.isFee ? null : (p.typeExplicit ?? null);
+    if (explicit === 'transfer') {
+      c = { type: 'transfer', typeForced: true, categoryId: null, confidence: 0.9, level: 'high', reason: { key: 'reason.typeOnly', params: { type: p.typeRaw ?? 'Transfer' } } };
+    } else if (explicit) {
+      c = { ...c, type: explicit };
+    }
+    // Categoria indicada no ficheiro.
+    let fileCategory: DraftRow['fileCategory'];
+    if (!o.isFee && explicit !== 'transfer') {
+      const r = resolveCategoryName(categories, p.categoryName, p.subcategoryName);
+      if (r && 'id' in r) {
+        c = { ...c, categoryId: r.id, confidence: 1, level: 'high', reason: { key: 'reason.fromFile', params: { name: categoryLabel(catById, r.id) } } };
+      } else if (r) {
+        fileCategory = r.missing;
+        c = { ...c, categoryId: null, confidence: 0.2, level: 'low', reason: { key: 'reason.fileMissing', params: { name: r.missing.sub ? `${r.missing.name} › ${r.missing.sub}` : r.missing.name } } };
+      }
+    }
     const quote = await getQuote(p.currency, p.date, today);
     const origin: DraftRow['origin'] = existing.has(o.hash) ? 'duplicate' : p.state && ignoreStates.has(p.state) ? 'ignored' : 'ok';
     return {
@@ -83,14 +122,15 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
       state: p.state,
       type: c.type,
       typeForced: c.typeForced,
-      typeTouched: false,
+      typeTouched: !!explicit,
       categoryId: c.categoryId,
       suggestedCategoryId: c.categoryId,
       confidence: c.confidence,
       level: c.level,
       reason: c.reason,
       hash: o.hash,
-      possibleManualDuplicateId: origin === 'ok' && !o.isFee ? possibleManualDuplicate({ amount: o.amount, currency: p.currency, date: p.date }, manual) : null,
+      possibleManualDuplicateId: origin === 'ok' && !o.isFee ? possibleDuplicate({ amount: o.amount, currency: p.currency, date: p.date }, dupIndex) : null,
+      ...(fileCategory ? { fileCategory } : {}),
     };
   };
 
@@ -122,6 +162,7 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
     rows,
     errors: parsed.errors,
     warnings: parsed.warnings,
+    duplicateScope,
   };
   // Regras de descrição: substituem a descrição (e o comerciante) antes da validação.
   return applyDescriptionRules(draft, await listDescriptionRules(), rules);

@@ -14,7 +14,8 @@
     "e2e:select": "node scripts/e2e-select.mjs",
     "e2e:backup": "node scripts/e2e-backup.mjs",
     "e2e:desc": "node scripts/e2e-desc.mjs",
-    "e2e:cat": "node scripts/e2e-cat.mjs"
+    "e2e:cat": "node scripts/e2e-cat.mjs",
+    "e2e:xlsx": "node scripts/e2e-xlsx.mjs"
   },
   "type": "module",
   "dependencies": {
@@ -22,7 +23,8 @@
     "fflate": "^0.8.4",
     "papaparse": "^5.7.2",
     "preact": "^11.3.0",
-    "write-excel-file": "^4.1.21"
+    "write-excel-file": "^4.1.21",
+    "read-excel-file": "^9.3.32"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
@@ -30,7 +32,6 @@
     "@types/papaparse": "^5.5.3",
     "fake-indexeddb": "^6.2.9",
     "playwright-core": "^1.66.1",
-    "read-excel-file": "^9.3.32",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vite-plugin-pwa": "^2.0.0",

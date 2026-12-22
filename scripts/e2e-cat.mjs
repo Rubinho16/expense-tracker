@@ -113,6 +113,8 @@ await page.click('.sheet .chips button.chip:has-text("Casa")');
 ok(await page.isVisible('.sheet .subchips'), 'em lote: tocar em Casa abre as subcategorias (o painel não fecha)');
 await page.click('.sheet .subchips button.chip:has-text("Eletricidade")');
 await page.waitForSelector('.toast:has-text("Categoria alterada em 2")');
+// a lista recarrega logo a seguir ao aviso
+await page.waitForFunction(() => [...document.querySelectorAll('.tx-row')].every((r) => r.textContent.includes('Eletricidade')), null, { timeout: 5000 }).catch(() => {});
 const rows = await page.locator('.tx-row').allInnerTexts();
 ok(rows.every((r) => r.includes('Casa › Eletricidade')), 'as 2 passaram para Casa › Eletricidade');
 

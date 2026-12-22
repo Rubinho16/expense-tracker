@@ -6,6 +6,7 @@ import { daysSince } from '../export/reminder';
 import { downloadFiles, shareOrDownload, type ShareOutcome } from '../export/share';
 import { changeSettings, navigate, useApp } from './store';
 import { RestoreSection } from './RestoreSection';
+import { TemplateButton } from './TemplateButton';
 import { xlsxLabels } from './xlsxLabels';
 
 const CHOICES: { id: ExportChoice; label: Key; hint: Key }[] = [
@@ -114,6 +115,12 @@ export function BackupScreen() {
       </section>
 
       <RestoreSection />
+
+      <section class="card form">
+        <h2>{t('tpl.title')}</h2>
+        <p class="muted">{t('tpl.text')}</p>
+        <TemplateButton />
+      </section>
     </main>
   );
 }

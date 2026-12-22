@@ -1,5 +1,5 @@
 import Papa from 'papaparse';
-import type { BalanceWarning, DraftError, ImportProfile } from '../data/types';
+import type { BalanceWarning, DraftError, ImportProfile, TxType } from '../data/types';
 import { round2 } from '../domain/money';
 import { detectDateFormat, parseDateTime } from './dates';
 
@@ -53,9 +53,23 @@ export const REVOLUT_PROFILE: ImportProfile = {
 
 export const BUILTIN_PROFILES: ImportProfile[] = [REVOLUT_PROFILE];
 
+const noAccents = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** Reconhece o perfil pelo cabeçalho (sem distinguir maiúsculas nem acentos). */
 export function findProfile(headers: string[], saved: ImportProfile[]): ImportProfile | null {
-  const sig = headerSignature(headers);
-  return [...BUILTIN_PROFILES, ...saved].find((p) => p.headerSignature === sig) ?? null;
+  const sig = noAccents(headerSignature(headers));
+  return [...BUILTIN_PROFILES, ...saved].find((p) => noAccents(p.headerSignature) === sig) ?? null;
+}
+
+/** Tipo genérico (modo 'app'): português e inglês, sem distinguir maiúsculas nem acentos. */
+export function appTypeOf(raw: string): TxType | 'refund' | null {
+  const k = noAccents(raw).trim().toLowerCase();
+  if (!k) return null;
+  if (/^(despesa|gasto|expense|debito|debit|saida|pagamento|payment)/.test(k)) return 'expense';
+  if (/^(reembolso|devolucao|refund)/.test(k)) return 'refund';
+  if (/^(receita|rendimento|income|credito|credit|entrada)/.test(k)) return 'income';
+  if (/^(transferencia|transfer|movimento interno)/.test(k)) return 'transfer';
+  return null;
 }
 
 /* ───────────── Leitura genérica ───────────── */
@@ -91,6 +105,8 @@ const GUESS: Record<keyof ImportProfile['columnMap'], RegExp> = {
   type: /^(type|tipo)/i,
   state: /^(state|status|estado)/i,
   balance: /^(balance|saldo)/i,
+  subcategory: /^(sub.?categor)/i,
+  category: /^(categor)/i,
 };
 
 export interface Detection {
@@ -150,6 +166,10 @@ export interface ParsedRow {
   balance: number | null;
   /** Texto para o hash de duplicados, tal como vem no CSV. */
   hashKey: string;
+  categoryName?: string | null;
+  subcategoryName?: string | null;
+  /** Tipo indicado no ficheiro (modo 'app'). */
+  typeExplicit?: TxType | null;
 }
 
 export function parseNumber(raw: string, decimalSep: '.' | ','): number | null {
@@ -180,6 +200,9 @@ export function parseRows(table: RawTable, profile: ImportProfile): ParseResult 
   const iType = idx(cm.type);
   const iState = idx(cm.state);
   const iBalance = idx(cm.balance);
+  const iCategory = idx(cm.category);
+  const iSub = idx(cm.subcategory);
+  const appTypes = profile.options.typeValues === 'app';
 
   const rows: ParsedRow[] = [];
   const errors: DraftError[] = [];
@@ -194,15 +217,30 @@ export function parseRows(table: RawTable, profile: ImportProfile): ParseResult 
     }
     const d = parseDateTime(cell(iDate), profile.dateFormat);
     if (!d) return void errors.push({ line, reason: 'date', raw });
-    const amount = parseNumber(cell(iAmount), profile.decimalSep);
+    let amount = parseNumber(cell(iAmount), profile.decimalSep);
     if (amount === null) return void errors.push({ line, reason: 'amount', raw });
-    const currency = (iCurrency >= 0 ? cell(iCurrency) : (profile.options.defaultCurrency ?? '')).toUpperCase();
+    const currency = ((iCurrency >= 0 ? cell(iCurrency) : '') || (profile.options.defaultCurrency ?? '')).toUpperCase();
     if (!/^[A-Z]{3}$/.test(currency)) return void errors.push({ line, reason: 'currency', raw });
     const feeRaw = cell(iFee);
     const fee = feeRaw ? (parseNumber(feeRaw, profile.decimalSep) ?? 0) : 0;
     const balRaw = cell(iBalance);
     const balance = balRaw ? parseNumber(balRaw, profile.decimalSep) : null;
     const done = iCompleted >= 0 && cell(iCompleted) ? parseDateTime(cell(iCompleted), profile.dateFormat) : null;
+    // Modo 'app': o tipo do ficheiro decide o sinal (despesas podem vir em positivo).
+    let typeExplicit: TxType | null = null;
+    if (appTypes && iType >= 0) {
+      const k = appTypeOf(cell(iType));
+      if (k === 'expense') {
+        amount = -Math.abs(amount);
+        typeExplicit = 'expense';
+      } else if (k === 'refund') {
+        amount = Math.abs(amount);
+        typeExplicit = 'expense';
+      } else if (k === 'income') {
+        amount = Math.abs(amount);
+        typeExplicit = 'income';
+      } else if (k === 'transfer') typeExplicit = 'transfer';
+    }
 
     rows.push({
       line,
@@ -213,7 +251,10 @@ export function parseRows(table: RawTable, profile: ImportProfile): ParseResult 
       amount,
       fee,
       currency,
-      typeRaw: iType >= 0 ? cell(iType) : null,
+      typeRaw: iType >= 0 && !appTypes ? cell(iType) : null,
+      categoryName: iCategory >= 0 ? cell(iCategory) || null : null,
+      subcategoryName: iSub >= 0 ? cell(iSub) || null : null,
+      typeExplicit,
       state: iState >= 0 ? cell(iState).toUpperCase() : null,
       balance,
       hashKey: [cell(iDate), cell(iAmount), feeRaw, currency, cell(iDesc), balRaw].join('|'),

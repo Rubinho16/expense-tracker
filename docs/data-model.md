@@ -63,12 +63,19 @@ Esquema atual: **versão 4** (`SCHEMA_VERSION`).
 `{ id, name, headerSignature, delimiter, encoding, dateFormat, decimalSep, columnMap, options, updatedAt }`
 
 - `headerSignature`: cabeçalho normalizado (sem BOM, minúsculas, colunas unidas por `|`). Identifica o perfil automaticamente.
-- `columnMap`: nomes das colunas do CSV para `date`, `completedDate?`, `amount`, `fee?`, `currency?`, `description`, `type?`, `state?`, `balance?`.
-- `options`: `ignoreStates` (estados que vão para "Ignoradas"), `transferTypes` (valores de `Type` que são sempre transferência), `feeHandling`, `defaultCurrency?` (se o CSV não tem coluna de moeda).
+- `columnMap`: nomes das colunas do CSV para `date`, `completedDate?`, `amount`, `fee?`, `currency?`, `description`, `type?`, `state?`, `balance?`, `category?`, `subcategory?`.
+- `options`: `ignoreStates` (estados que vão para "Ignoradas"), `transferTypes` (valores de `Type` que são sempre transferência), `feeHandling`, `defaultCurrency?` (se o CSV não tem coluna de moeda), `typeValues?`: `'revolut'` (tipos do Revolut) ou `'app'` (Despesa/Receita/Transferência/Reembolso e débito/crédito, em pt ou en; o tipo acerta o sinal do montante).
 - O perfil Revolut é pré-configurado no código (`REVOLUT_PROFILE`, id `revolut`) e é gravado na base na primeira importação.
 
 ### ImportDraft (`drafts`, não entra no backup)
 Rascunho da importação em curso (um só, id `current`). Guarda as linhas já classificadas, erros e avisos de saldo até o utilizador aceitar ou cancelar. Nada disto é visível ao Módulo 2.
+
+## Importação de Excel (.xlsx)
+- `src/import/xlsxImport.ts`. Lê a primeira folha (de preferência "Transações"/"Transactions") cuja primeira linha tenha as colunas Data, Descrição e Montante (pt ou en, sem distinguir maiúsculas nem acentos). Moeda, Categoria, Subcategoria e Tipo são opcionais e podem vir por qualquer ordem.
+- As células são normalizadas (datas ISO a partir de datas do Excel, números de série ou texto dd/mm/aaaa; montantes com ponto decimal) e seguem o mesmo caminho do CSV, com um perfil gerado (`id: "xlsx-template"`, `typeValues: "app"`).
+- Modelo para preencher: `src/export/template.ts` (folhas Transações, Categorias e Como preencher).
+- Categorias pelo nome (`resolveCategoryName`): as que não existem ficam em `DraftRow.fileCategory` até o utilizador as criar na janela de validação.
+- Possíveis duplicados: em ficheiros que não são do Revolut, compara-se com **todas** as transações (`ImportDraft.duplicateScope = "all"`), porque podem repetir meses já importados.
 
 ## Importação de CSV: regras que o Módulo 2 deve conhecer
 

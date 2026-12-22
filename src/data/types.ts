@@ -100,12 +100,20 @@ export interface ImportProfile {
     type?: string;
     state?: string;
     balance?: string;
+    /** Nome da categoria (comparado sem distinguir maiúsculas nem acentos). */
+    category?: string;
+    subcategory?: string;
   };
   options: {
     ignoreStates: string[];
     transferTypes: string[];
     feeHandling: 'separate-expense' | 'ignore';
     defaultCurrency?: string;
+    /**
+     * Como ler a coluna Tipo. 'revolut': tipos do Revolut (Card Payment, Topup…).
+     * 'app': Despesa/Receita/Transferência/Reembolso (e débito/crédito); o sinal do montante é acertado pelo tipo.
+     */
+    typeValues?: 'revolut' | 'app';
   };
   updatedAt: ISODateTime;
 }
@@ -186,7 +194,10 @@ export interface DraftRow {
   level: ConfidenceLevel;
   reason: DraftReason;
   hash: string;
+  /** Transação já registada com o mesmo montante e data a ±2 dias (só manuais, ou todas: ver ImportDraft.duplicateScope). */
   possibleManualDuplicateId: string | null;
+  /** Categoria indicada no ficheiro que ainda não existe na app (fica por resolver até ser criada). */
+  fileCategory?: { name: string; sub: string | null };
 }
 
 export interface DraftError {
@@ -220,6 +231,8 @@ export interface ImportDraft {
   validated?: number;
   /** Regras novas aprendidas até agora, nesta importação. */
   rulesLearned?: number;
+  /** Com que transações se procuram possíveis duplicados: só as manuais (Revolut) ou todas (outros ficheiros). */
+  duplicateScope?: 'manual' | 'all';
 }
 
 export const SCHEMA_VERSION = 4;

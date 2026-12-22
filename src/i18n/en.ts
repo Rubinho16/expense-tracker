@@ -3,6 +3,7 @@ import { enImport } from './en-import';
 import { enBackup } from './en-backup';
 import { enDesc } from './en-desc';
 import { enCat } from './en-cat';
+import { enTpl } from './en-tpl';
 
 export const en: Dict = {
   'app.name': 'Expense Tracker',
@@ -95,4 +96,5 @@ export const en: Dict = {
   ...enBackup,
   ...enDesc,
   ...enCat,
+  ...enTpl,
 };

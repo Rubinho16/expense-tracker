@@ -2,6 +2,7 @@ import { ptImport } from './pt-import';
 import { ptBackup } from './pt-backup';
 import { ptDesc } from './pt-desc';
 import { ptCat } from './pt-cat';
+import { ptTpl } from './pt-tpl';
 
 export const pt = {
   'app.name': 'Expense Tracker',
@@ -94,6 +95,7 @@ export const pt = {
   ...ptBackup,
   ...ptDesc,
   ...ptCat,
+  ...ptTpl,
 } as const;
 
 export type Dict = Record<keyof typeof pt, string>;
