@@ -6,7 +6,7 @@ import { learn } from '../src/domain/learning';
 import { decodeCsv, detectFormat, findProfile, parseNumber, parseRows, readTable, REVOLUT_PROFILE } from '../src/import/csv';
 import { detectDateFormat, parseDateTime } from '../src/import/dates';
 import { buildDraft } from '../src/import/draft';
-import { acceptDraft, learnFromEdit, learnFromEdits, UnclassifiedError } from '../src/import/accept';
+import { closeDraft, commitRows, learnFromEdit, learnFromEdits } from '../src/import/accept';
 import { setCategory, setIncluded, setType, stats, filterRows, needsCategory, similarRows } from '../src/import/draftOps';
 import { resetDbForTests, db } from '../src/data/db';
 import { createCategory, deleteDraft, getDraft, listRules, listTransactions, saveDraft, addTransaction } from '../src/data/repository';
@@ -220,6 +220,7 @@ describe('importação completa (critérios 5, 8, 9, 10, 11 e 15)', () => {
     setFxFetcher(fx);
   });
   const build = (text = fixtureText) => buildDraft({ fileName: 'revolut.csv', text, profile: REVOLUT_PROFILE, language: 'pt-PT' });
+  const accept = (d: ImportDraft) => commitRows(d, d.rows.map((r) => r.id), reason);
   const find = (d: ImportDraft, desc: string) => d.rows.filter((r) => r.description === desc);
 
   it('critério 15: ficheiro de testes', async () => {
@@ -271,24 +272,65 @@ describe('importação completa (critérios 5, 8, 9, 10, 11 e 15)', () => {
     expect(await db.transactions.count()).toBe(0);
   });
 
-  it('critério 8: aceitar fica bloqueado enquanto houver linhas por classificar', async () => {
+  it('só se validam linhas classificadas: as sem categoria ficam em stand-by na importação', async () => {
     const d = await build();
-    await expect(acceptDraft(d, reason)).rejects.toBeInstanceOf(UnclassifiedError);
-    expect(await db.transactions.count()).toBe(0);
+    const res = await accept(d);
+    // só as 3 transferências (Topup + 2 Exchange) estão prontas
+    expect(res.imported).toBe(3);
+    expect((await listTransactions()).every((t) => t.type === 'transfer')).toBe(true);
+    expect(res.finished).toBe(false);
+    expect(res.draft.rows.length).toBe(d.rows.length - 3);
+    expect(res.draft.rows.filter(needsCategory).length).toBe(12);
+    const saved = (await getDraft())!;
+    expect(saved.rows.length).toBe(d.rows.length - 3);
+    expect(saved.validated).toBe(3);
     expect(await db.rules.count()).toBe(0);
   });
 
-  it('stand-by: aceitar com linhas por classificar importa-as sem categoria e não cria regras para elas', async () => {
+  it('validar uma linha: passa para a lista geral tal como está e as outras ficam no rascunho', async () => {
     const d = await build();
-    const sum = await acceptDraft(d, reason, { allowUnclassified: true });
-    expect(sum).toMatchObject({ imported: 15, standby: 12 });
+    const cat = await createCategory({ name: 'Super' });
+    const merc = d.rows.find((r) => r.merchant === 'MERCADONA')!;
+    expect((await commitRows(d, [merc.id], reason)).imported).toBe(0); // sem categoria não valida
+    expect(await db.transactions.count()).toBe(0);
+
+    const res = await commitRows(setCategory(d, [merc.id], cat.id), [merc.id], reason);
+    expect(res.imported).toBe(1);
     const txs = await listTransactions();
-    expect(txs.filter((t) => !t.categoryId && t.type !== 'transfer').length).toBe(12);
-    expect(txs.filter((t) => t.type === 'transfer').length).toBe(3);
-    expect(await db.rules.count()).toBe(0);
-    // classificar mais tarde ensina a regra
-    await learnFromEdit('MERCADONA', null, 'expense'); // sem categoria: não cria regra
-    expect(await db.rules.count()).toBe(0);
+    expect(txs.length).toBe(1);
+    expect(txs[0]).toMatchObject({ description: 'Mercadona', categoryId: cat.id, importHash: merc.hash, source: 'csv', amount: merc.amount });
+    expect(res.draft.rows.find((r) => r.id === merc.id)).toBeUndefined();
+    expect(res.draft.validated).toBe(1);
+    expect((await getDraft())!.rows.length).toBe(d.rows.length - 1);
+    expect((await listRules()).find((r) => r.merchant === 'MERCADONA')).toMatchObject({ categoryId: cat.id, confirmations: 1 });
+  });
+
+  it('validar duas vezes a mesma linha (rascunho antigo) não duplica a transação', async () => {
+    const d = await build();
+    const cat = await createCategory({ name: 'Super' });
+    const merc = d.rows.find((r) => r.merchant === 'MERCADONA')!;
+    const withCat = setCategory(d, [merc.id], cat.id);
+    await commitRows(withCat, [merc.id], reason);
+    const again = await commitRows(withCat, [merc.id], reason);
+    expect(again).toMatchObject({ imported: 0, duplicates: 1 });
+    expect(await db.transactions.count()).toBe(1);
+  });
+
+  it('várias validações usam o mesmo lote; concluir fecha as contagens e apaga o rascunho', async () => {
+    const { out } = await classifyAll(await build());
+    const first = out.rows.filter((r) => r.merchant === 'MERCADONA').map((r) => r.id);
+    const r1 = await commitRows(out, first, reason);
+    expect(r1.imported).toBe(4);
+    const r2 = await commitRows(r1.draft, r1.draft.rows.map((r) => r.id), reason);
+    expect(r2.imported).toBe(11);
+    expect(r2.finished).toBe(false); // sobram as 2 ignoradas (PENDING e REVERTED)
+    expect((await db.batches.toArray()).length).toBe(1);
+    expect(new Set((await listTransactions()).map((t) => t.importBatchId)).size).toBe(1);
+
+    const sum = await closeDraft(r2.draft);
+    expect(sum).toMatchObject({ imported: 15, discarded: 2 });
+    expect((await db.batches.toArray())[0].counts).toMatchObject({ total: 16, imported: 15, ignored: 2, duplicates: 0, errors: 0 });
+    expect(await getDraft()).toBeUndefined();
   });
 
   const classifyAll = async (d: ImportDraft) => {
@@ -302,8 +344,10 @@ describe('importação completa (critérios 5, 8, 9, 10, 11 e 15)', () => {
   it('critério 9 e 11: importa, aprende, e a segunda importação marca duplicados', async () => {
     const { out, sup } = await classifyAll(await build());
     expect(stats(out).blocking).toBe(0);
-    const sum = await acceptDraft(out, reason);
-    expect(sum).toMatchObject({ imported: 15, ignored: 2, errors: 0 });
+    const sum = await accept(out);
+    expect(sum.imported).toBe(15);
+    await closeDraft(sum.draft);
+    expect((await db.batches.toArray())[0].counts).toMatchObject({ imported: 15, ignored: 2, errors: 0 });
     expect((await listTransactions()).length).toBe(15);
     expect((await listTransactions()).every((t) => t.source === 'csv' && t.importHash)).toBe(true);
     expect(await getDraft()).toBeUndefined();
@@ -337,14 +381,14 @@ describe('importação completa (critérios 5, 8, 9, 10, 11 e 15)', () => {
 
   it('critério 11: uma correção do utilizador é usada na importação seguinte', async () => {
     const { out, sup, cat } = await classifyAll(await build());
-    await acceptDraft(out, reason);
+    await accept(out);
     const csv = (desc: string, h: number) =>
       fixtureText.split('\n')[0] + `\nCard Payment,Current,2027-01-0${h} 10:00:00,2027-01-0${h} 12:00:00,${desc},-9.99,0.00,EUR,COMPLETED,${900 - h}.00\n`;
     // o utilizador corrige MERCADONA para "Geral"
     const d2 = await build(csv('Mercadona', 1));
     expect(d2.rows[0].categoryId).toBe(sup.id);
     const fixed = setCategory(d2, [d2.rows[0].id], cat.id);
-    const sum = await acceptDraft(fixed, reason);
+    const sum = await accept(fixed);
     expect(sum.rulesUpdated).toBe(1);
     const rule = (await listRules()).find((r) => r.merchant === 'MERCADONA')!;
     expect(rule).toMatchObject({ categoryId: cat.id, confirmations: 1, corrections: 1 });
@@ -357,7 +401,7 @@ describe('importação completa (critérios 5, 8, 9, 10, 11 e 15)', () => {
 
   it('editar a categoria de uma transação CSV ensina a regra', async () => {
     const { out, sup } = await classifyAll(await build());
-    await acceptDraft(out, reason);
+    await accept(out);
     await learnFromEdit('XUIXO CASTELLO', sup.id, 'expense');
     expect((await listRules()).find((r) => r.merchant === 'XUIXO CASTELLO')).toMatchObject({ categoryId: sup.id, confirmations: 1, corrections: 1 });
   });
@@ -403,7 +447,9 @@ describe('importação completa (critérios 5, 8, 9, 10, 11 e 15)', () => {
     const d = await build(same);
     expect(new Set(d.rows.map((r) => r.hash)).size).toBe(2);
     const sup = await createCategory({ name: 'C' });
-    await acceptDraft(setCategory(d, d.rows.map((r) => r.id), sup.id), reason);
+    const res = await accept(setCategory(d, d.rows.map((r) => r.id), sup.id));
+    expect(res.finished).toBe(true);
+    expect(await getDraft()).toBeUndefined();
     expect((await build(same)).rows.every((r) => r.origin === 'duplicate')).toBe(true);
   });
 });

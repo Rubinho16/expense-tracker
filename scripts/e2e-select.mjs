@@ -23,15 +23,25 @@ const selbar = async () => (await page.innerText('.screen-head h1')).replace(/\s
 await page.goto(APP);
 await page.click('button.chip:has-text("Supermercado")');
 await page.click('button.chip:has-text("Casa")');
-await page.click('button:has-text("Criar 2")');
+await page.click('button.chip:has-text("Lazer")');
+await page.click('button:has-text("Criar 3")');
 await page.click('button:has-text("Importar CSV")');
 await page.setInputFiles('input[type=file]', FIXTURE);
 await page.waitForSelector('.counters');
 await page.locator('.vrow:has-text("Mercadona") .pill.cat').first().click();
 await page.click('.sheet button.chip:has-text("Supermercado")');
 await page.click('.sheet button:has-text("Aplicar")');
+// o resto vai para "Lazer" e valida-se tudo; depois conclui-se a importação
+await page.click('.counter:has-text("por classificar")');
+await page.check('.selectall input');
+await page.click('.bulkbar button:has-text("Categoria")');
+await page.click('.sheet button.chip:has-text("Lazer")');
+await page.click('.counter:has-text("linhas")');
 await page.click('.vfooter .btn.primary');
-await page.click('.sheet button:has-text("Importar e classificar depois")');
+await page.waitForSelector('.vfooter .btn.primary:has-text("Concluir importação")');
+await page.click('.vfooter .btn.primary');
+await page.click('.sheet button:has-text("Concluir")');
+await page.waitForSelector('.sheet:has-text("Importação concluída")');
 await page.click('.sheet button:has-text("Concluir")');
 await page.waitForSelector('.tx-row');
 ok((await rows()) === 15, '15 transações na lista');

@@ -274,3 +274,9 @@ input[type='search'], input[type='date'] {
   justify-content: center; border: 0; border-top: 1px solid var(--primary);
 }
 .screen.selecting { padding-bottom: 170px; }
+
+/* ---- Botao Validar por linha ---- */
+.v-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill.validate { background: #16a34a; border-color: #16a34a; color: #fff; font-weight: 600; }
+.pill.validate:disabled { background: transparent; border-color: var(--border); color: var(--muted); opacity: .6; }
+.counter.static { cursor: default; border-color: #16a34a; color: #16a34a; }

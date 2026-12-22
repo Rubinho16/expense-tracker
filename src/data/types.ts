@@ -193,6 +193,12 @@ export interface ImportDraft {
   rows: DraftRow[];
   errors: DraftError[];
   warnings: BalanceWarning[];
+  /** Lote criado na primeira validação (as transações validadas ficam ligadas a ele). */
+  batchId?: string;
+  /** Quantas linhas já foram validadas e passaram para a lista geral. */
+  validated?: number;
+  /** Regras novas aprendidas até agora, nesta importação. */
+  rulesLearned?: number;
 }
 
 export const SCHEMA_VERSION = 2;

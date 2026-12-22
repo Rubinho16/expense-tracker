@@ -3,11 +3,11 @@ import { t, getLanguage, type Key } from '../i18n';
 import type { DraftRow, ImportDraft, TxType } from '../data/types';
 import { categoryUsageCounts, deleteDraft, saveDraft } from '../data/repository';
 import { formatMoney } from '../domain/money';
-import { acceptDraft, UnclassifiedError, type AcceptSummary } from '../import/accept';
+import { closeDraft, commitRows, isValidatable } from '../import/accept';
 import {
   effectiveLevel, filterRows, needsCategory, setCategory, setIncluded, setType, similarRows, stats, type Filter,
 } from '../import/draftOps';
-import { bumpData, useApp } from './store';
+import { bumpData, showToast, useApp } from './store';
 import { CategoryChips } from './CategoryChips';
 import { reasonText } from './reason';
 import { Sheet } from './Sheet';
@@ -15,6 +15,16 @@ import { Sheet } from './Sheet';
 const LEVEL_ICON = { high: '✅', medium: '🟡', low: '🔴' } as const;
 const TYPES: TxType[] = ['expense', 'income', 'transfer'];
 
+interface Summary {
+  imported: number;
+  dups: number;
+  rules: number;
+}
+
+/**
+ * A importação é uma "caixa" à parte: cada linha tem o seu botão Validar, que a passa para a lista geral
+ * de transações. As que não forem validadas ficam aqui em stand-by (o rascunho é persistente).
+ */
 export function ValidationWindow(props: { initial: ImportDraft; onFinished: () => void; onExit: () => void }) {
   const { categories } = useApp();
   const lang = getLanguage();
@@ -25,9 +35,9 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const [similar, setSimilar] = useState<{ ids: string[]; categoryId: string; merchant: string } | null>(null);
   const [openReasons, setOpenReasons] = useState<Set<string>>(new Set());
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [confirmStandby, setConfirmStandby] = useState(false);
+  const [confirmFinish, setConfirmFinish] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [summary, setSummary] = useState<AcceptSummary | null>(null);
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
 
   // Rascunho persistente: guarda depois de cada alteração e ao sair da página.
@@ -61,6 +71,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const rows = useMemo(() => filterRows(draft, filter), [draft, filter]);
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const byId = useMemo(() => new Map(draft.rows.map((r) => [r.id, r])), [draft]);
+  const validatable = useMemo(() => draft.rows.filter(isValidatable), [draft]);
 
   const toggleSel = (id: string) => {
     const n = new Set(selected);
@@ -86,6 +97,48 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
     }
   };
 
+  /** Passa as linhas (já classificadas) para a lista geral. As restantes ficam aqui em stand-by. */
+  const validate = async (ids: string[]) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await commitRows(draft, ids, (r) => reasonText(r.reason, categories));
+      if (res.imported === 0 && res.duplicates === 0) return;
+      bumpData();
+      setSelected(new Set());
+      if (res.finished) {
+        finished.current = true; // o rascunho já foi apagado: não voltar a guardá-lo
+        setDraft(res.draft);
+        setSummary({ imported: res.draft.validated ?? 0, dups: res.duplicates, rules: res.draft.rulesLearned ?? 0 });
+        return;
+      }
+      latest.current = res.draft;
+      setDraft(res.draft);
+      const left = stats(res.draft).blocking;
+      showToast(
+        left > 0
+          ? res.imported === 1
+            ? t('v.toastValidatedLeftOne', { left })
+            : t('v.toastValidatedLeft', { n: res.imported, left })
+          : res.imported === 1
+            ? t('v.toastValidatedOne')
+            : t('v.toastValidated', { n: res.imported }),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Fecha a importação: descarta o que sobra (ignoradas, duplicadas ou o que o utilizador não quer). */
+  const close = async () => {
+    setConfirmFinish(false);
+    finished.current = true;
+    const sum = await closeDraft(draft);
+    bumpData();
+    if (sum.imported > 0) setSummary({ imported: sum.imported, dups: sum.duplicates, rules: sum.rulesLearned });
+    else props.onFinished();
+  };
+
   /** Sair sem perder nada: grava o rascunho e volta à lista. */
   const leave = async () => {
     finished.current = true;
@@ -93,25 +146,10 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
     props.onExit();
   };
 
-  const accept = async () => {
-    setBusy(true);
-    setConfirmStandby(false);
-    try {
-      finished.current = true;
-      const res = await acceptDraft(draft, (r) => reasonText(r.reason, categories), { allowUnclassified: true });
-      bumpData();
-      setSummary(res);
-    } catch (e) {
-      finished.current = false;
-      if (!(e instanceof UnclassifiedError)) throw e;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const cancel = async () => {
+  const discardAll = async () => {
     finished.current = true;
     await deleteDraft();
+    bumpData();
     props.onFinished();
   };
 
@@ -132,6 +170,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
 
   const editRows = editing ? editing.map((id) => byId.get(id)).filter((r): r is DraftRow => !!r) : [];
   const single = editRows.length === 1 ? editRows[0] : null;
+  const selectedValidatable = [...selected].filter((id) => byId.has(id) && isValidatable(byId.get(id)!));
 
   return (
     <main class="screen wide validation">
@@ -149,6 +188,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
         {counter('ignored', 'v.ignored', s.ignored, '⏭')}
         {counter('duplicates', 'v.dup', s.duplicates, '♻️')}
         {counter('errors', 'v.errors', s.errors, '⚠️')}
+        {(draft.validated ?? 0) > 0 && <span class="counter static">✔ {t('v.validatedChip', { n: draft.validated ?? 0 })}</span>}
       </div>
 
       {draft.warnings.map((w) => (
@@ -160,6 +200,9 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
       {selected.size > 0 && (
         <div class="bulkbar" role="toolbar">
           <strong>{t('v.selected', { n: selected.size })}</strong>
+          <button class="btn small primary" disabled={busy || selectedValidatable.length === 0} onClick={() => void validate(selectedValidatable)}>
+            ✓ {t('v.validateSelected', { n: selectedValidatable.length })}
+          </button>
           <button class="btn small" onClick={() => setEditing([...selected])}>{t('v.bulkCategory')}</button>
           <button class="btn small" onClick={() => setEditing([...selected])}>{t('v.bulkType')}</button>
           <button class="btn small" onClick={() => { setDraft(setIncluded(draft, [...selected], false)); setSelected(new Set()); }}>
@@ -215,11 +258,23 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                     <button class={`pill badge lv-${lv}`} onClick={() => toggleReason(r.id)} aria-expanded={openReasons.has(r.id)}>
                       {LEVEL_ICON[lv]} {t(`level.${lv}` as Key)}
                     </button>
-                    {(r.origin !== 'ok' || !r.included) && (
-                      <button class="pill" onClick={() => setDraft(setIncluded(draft, [r.id], !r.included))}>
-                        {r.included ? t('v.exclude') : t('v.include')}
-                      </button>
-                    )}
+                    <span class="v-actions">
+                      {r.included && (
+                        <button
+                          class="pill validate"
+                          disabled={busy || needsCategory(r)}
+                          title={needsCategory(r) ? t('v.validateNeedsCategory') : undefined}
+                          onClick={() => void validate([r.id])}
+                        >
+                          ✓ {t('v.validate')}
+                        </button>
+                      )}
+                      {(r.origin !== 'ok' || !r.included) && (
+                        <button class="pill" onClick={() => setDraft(setIncluded(draft, [r.id], !r.included))}>
+                          {r.included ? t('v.exclude') : t('v.include')}
+                        </button>
+                      )}
+                    </span>
                   </span>
                   {openReasons.has(r.id) && <span class="v-reason">{reasonText(r.reason, categories)}</span>}
                 </li>
@@ -238,13 +293,15 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
               {s.blocking === 1 ? t('v.missingOne') : t('v.missingMany', { n: s.blocking })}
             </span>
           )}
-          <button
-            class="btn primary"
-            disabled={busy || s.included === 0}
-            onClick={() => (s.blocking > 0 ? setConfirmStandby(true) : void accept())}
-          >
-            {busy ? t('v.accepting') : t('v.accept', { n: s.included })}
-          </button>
+          {validatable.length > 0 || s.included > 0 ? (
+            <button class="btn primary" disabled={busy || validatable.length === 0} onClick={() => void validate(validatable.map((r) => r.id))}>
+              ✓ {t('v.validateAll', { n: validatable.length })}
+            </button>
+          ) : (
+            <button class="btn primary" disabled={busy} onClick={() => setConfirmFinish(true)}>
+              {t('v.finish')}
+            </button>
+          )}
         </div>
       </footer>
 
@@ -324,13 +381,13 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
         </Sheet>
       )}
 
-      {confirmStandby && (
-        <Sheet title={t('v.standbyTitle', { n: s.blocking })} onClose={() => setConfirmStandby(false)}>
+      {confirmFinish && (
+        <Sheet title={t('v.finishTitle')} onClose={() => setConfirmFinish(false)}>
           <div class="form">
-            <p>{t('v.standbyText')}</p>
+            <p>{t('v.finishText', { n: draft.rows.length })}</p>
             <div class="actions">
-              <button class="btn primary" onClick={() => void accept()}>{t('v.standbyYes')}</button>
-              <button class="btn" onClick={() => setConfirmStandby(false)}>{t('v.keep')}</button>
+              <button class="btn primary" onClick={() => void close()}>{t('v.finishYes')}</button>
+              <button class="btn" onClick={() => setConfirmFinish(false)}>{t('v.keep')}</button>
             </div>
           </div>
         </Sheet>
@@ -341,7 +398,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
           <div class="form">
             <p>{t('v.cancelText')}</p>
             <div class="actions">
-              <button class="btn danger" onClick={() => void cancel()}>{t('v.cancelYes')}</button>
+              <button class="btn danger" onClick={() => void discardAll()}>{t('v.cancelYes')}</button>
               <button class="btn" onClick={() => setConfirmCancel(false)}>{t('v.keep')}</button>
             </div>
           </div>
@@ -351,8 +408,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
       {summary && (
         <Sheet title={t('v.doneTitle')} onClose={props.onFinished}>
           <div class="form">
-            <p>{t('v.doneText', { imported: summary.imported, dups: summary.duplicatesIgnored, rules: summary.rulesLearned })}</p>
-            {summary.standby > 0 && <p class="muted">{t('v.doneStandby', { n: summary.standby })}</p>}
+            <p>{t('v.doneText', { imported: summary.imported, dups: summary.dups, rules: summary.rules })}</p>
             <button class="btn primary" onClick={props.onFinished}>{t('v.done')}</button>
           </div>
         </Sheet>
