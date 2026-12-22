@@ -46,6 +46,14 @@ async function syncFx(): Promise<void> {
   }
 }
 
+/** Recarrega tudo da base de dados (depois de restaurar um backup). */
+export async function reloadAll(): Promise<void> {
+  const settings = await getSettings(detectLanguage());
+  setLanguage(settings.language);
+  set({ settings, categories: await listCategories() });
+  bumpData();
+}
+
 export async function refreshCategories(): Promise<void> {
   set({ categories: await listCategories() });
 }

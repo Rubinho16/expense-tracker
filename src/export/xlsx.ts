@@ -1,0 +1,155 @@
+/**
+ * Exportação para Excel (só leitura, não serve para restaurar).
+ * Folhas: Transações, Resumo (categoria × mês, em EUR) e Categorias.
+ */
+import writeExcelFile from 'write-excel-file/browser';
+import type { Category, Transaction } from '../data/types';
+import { round2 } from '../domain/money';
+
+export interface XlsxLabels {
+  sheetTransactions: string;
+  sheetSummary: string;
+  sheetCategories: string;
+  date: string;
+  description: string;
+  merchant: string;
+  category: string;
+  type: string;
+  amount: string;
+  currency: string;
+  amountEur: string;
+  rate: string;
+  source: string;
+  types: { expense: string; income: string; transfer: string };
+  sources: { manual: string; csv: string };
+  noCategory: string;
+  expenses: string;
+  income: string;
+  total: string;
+  note: string;
+  catName: string;
+  catIcon: string;
+  catColor: string;
+  catOrder: string;
+  catCount: string;
+}
+
+type Cell = string | number | Date | null | { value: string | number | Date | null; format?: string; fontWeight?: 'bold' };
+
+const MONEY = '#,##0.00';
+const DATE = 'dd/mm/yyyy';
+const head = (value: string): Cell => ({ value, fontWeight: 'bold' });
+const money = (value: number, bold = false): Cell => ({ value, format: MONEY, ...(bold ? { fontWeight: 'bold' as const } : {}) });
+
+/** Data "YYYY-MM-DD" como Date à meia-noite UTC, para a data no Excel não mudar com o fuso horário. */
+export function isoToExcelDate(iso: string): Date {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+export interface SummaryTable {
+  months: string[];
+  /** Uma linha por categoria; `null` = sem categoria. */
+  rows: { categoryId: string | null; byMonth: Record<string, number>; total: number }[];
+  byMonth: Record<string, number>;
+  total: number;
+}
+
+/**
+ * Soma em EUR por categoria × mês das transações de um tipo (pelo mês de `date`).
+ * Despesas saem como valor positivo gasto (os reembolsos abatem). `sign` = -1 para despesas, 1 para receitas.
+ */
+export function summarize(txs: Transaction[], type: 'expense' | 'income', months: string[], categoryOrder: (string | null)[]): SummaryTable {
+  const sign = type === 'expense' ? -1 : 1;
+  const grid = new Map<string | null, Record<string, number>>();
+  for (const t of txs) {
+    if (t.type !== type) continue;
+    const m = t.date.slice(0, 7);
+    const row = grid.get(t.categoryId) ?? {};
+    row[m] = (row[m] ?? 0) + sign * t.amountBase;
+    grid.set(t.categoryId, row);
+  }
+  const rows = categoryOrder
+    .filter((id) => grid.has(id))
+    .map((id) => {
+      const byMonth: Record<string, number> = {};
+      let total = 0;
+      for (const m of months) {
+        const v = round2(grid.get(id)![m] ?? 0);
+        byMonth[m] = v;
+        total += v;
+      }
+      return { categoryId: id, byMonth, total: round2(total) };
+    });
+  const byMonth: Record<string, number> = {};
+  for (const m of months) byMonth[m] = round2(rows.reduce((s, r) => s + r.byMonth[m], 0));
+  return { months, rows, byMonth, total: round2(rows.reduce((s, r) => s + r.total, 0)) };
+}
+
+export function monthsOf(txs: Transaction[]): string[] {
+  return [...new Set(txs.filter((t) => t.type !== 'transfer').map((t) => t.date.slice(0, 7)))].sort();
+}
+
+export async function buildXlsx(input: { transactions: Transaction[]; categories: Category[]; labels: XlsxLabels }): Promise<Uint8Array> {
+  const { transactions, categories, labels: L } = input;
+  const catName = new Map(categories.map((c) => [c.id, c.name]));
+  const nameOf = (id: string | null) => (id ? (catName.get(id) ?? '') : L.noCategory);
+
+  // Folha 1: Transações (datas e montantes como valores reais; cabeçalho fixo e filtros ativos)
+  const sorted = [...transactions].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+  const txData: Cell[][] = [
+    [L.date, L.description, L.merchant, L.category, L.type, L.amount, L.currency, L.amountEur, L.rate, L.source].map(head),
+    ...sorted.map((t): Cell[] => [
+      { value: isoToExcelDate(t.date), format: DATE },
+      t.description,
+      t.merchant,
+      nameOf(t.categoryId),
+      L.types[t.type],
+      money(t.amount),
+      t.currency,
+      money(t.amountBase),
+      { value: t.fxRate, format: '0.0000' },
+      L.sources[t.source],
+    ]),
+  ];
+
+  // Folha 2: Resumo
+  const months = monthsOf(transactions);
+  const order: (string | null)[] = [...categories.map((c) => c.id), null];
+  const block = (title: string, table: SummaryTable): Cell[][] => [
+    [head(title)],
+    [head(L.category), ...table.months.map(head), head(L.total)],
+    ...table.rows.map((r): Cell[] => [nameOf(r.categoryId), ...table.months.map((m) => money(r.byMonth[m])), money(r.total, true)]),
+    [head(L.total), ...table.months.map((m) => money(table.byMonth[m], true)), money(table.total, true)],
+    [null],
+  ];
+  const summaryData: Cell[][] = [
+    ...block(L.expenses, summarize(transactions, 'expense', months, order)),
+    ...block(L.income, summarize(transactions, 'income', months, order)),
+    [L.note],
+  ];
+
+  // Folha 3: Categorias
+  const counts = new Map<string | null, number>();
+  for (const t of transactions) counts.set(t.categoryId, (counts.get(t.categoryId) ?? 0) + 1);
+  const catData: Cell[][] = [
+    [L.catName, L.catIcon, L.catColor, L.catOrder, L.catCount].map(head),
+    ...[...categories].sort((a, b) => a.order - b.order).map((c): Cell[] => [c.name, c.icon, c.color, c.order + 1, counts.get(c.id) ?? 0]),
+  ];
+
+  const widths = (...w: number[]) => w.map((width) => ({ width }));
+  // Com dados em matriz, o filtro precisa do intervalo explícito (cabeçalho + linhas).
+  const filterRange = (data: Cell[][], cols: number) => ({ from: { row: 1, column: 1 }, to: { row: data.length, column: cols } });
+  const file = writeExcelFile([
+    {
+      sheet: L.sheetTransactions,
+      data: txData as never,
+      columns: widths(12, 34, 24, 18, 14, 14, 9, 14, 10, 10),
+      stickyRowsCount: 1,
+      autoFilter: filterRange(txData, 10),
+    },
+    { sheet: L.sheetSummary, data: summaryData as never, columns: widths(24, ...months.map(() => 13), 14), stickyRowsCount: 0 },
+    { sheet: L.sheetCategories, data: catData as never, columns: widths(24, 8, 10, 8, 13), stickyRowsCount: 1, autoFilter: filterRange(catData, 5) },
+  ] as never);
+  return new Uint8Array(await file.toArrayBuffer());
+}

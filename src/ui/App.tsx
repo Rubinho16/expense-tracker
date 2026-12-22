@@ -7,6 +7,7 @@ import { TransactionsScreen } from './TransactionsScreen';
 import { TransactionForm } from './TransactionForm';
 import { ImportScreen } from './ImportScreen';
 import { RulesScreen } from './RulesScreen';
+import { BackupScreen } from './BackupScreen';
 
 function AnalysisScreen() {
   return (
@@ -56,6 +57,7 @@ export function App() {
   else if (route.startsWith('/edit/')) screen = <TransactionForm key={route} editId={route.slice('/edit/'.length)} />;
   else if (route === '/import') screen = <ImportScreen />;
   else if (route === '/rules') screen = <RulesScreen />;
+  else if (route === '/backup') screen = <BackupScreen />;
   else if (route === '/categories') screen = <CategoriesScreen />;
   else if (route === '/settings') screen = <SettingsScreen />;
   else if (inAnalysis) screen = <AnalysisScreen />;

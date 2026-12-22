@@ -280,3 +280,19 @@ input[type='search'], input[type='date'] {
 .pill.validate { background: #16a34a; border-color: #16a34a; color: #fff; font-weight: 600; }
 .pill.validate:disabled { background: transparent; border-color: var(--border); color: var(--muted); opacity: .6; }
 .counter.static { cursor: default; border-color: #16a34a; color: #16a34a; }
+
+/* ---- Exportar e backup ---- */
+.opts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.opt {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; min-height: 56px; padding: 10px 14px;
+  background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); font: inherit; color: inherit; cursor: pointer;
+}
+.opt.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--surface)); }
+.ok-msg { color: #16a34a; margin: 6px 0 0; font-weight: 600; }
+.switch { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.switch input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+.block { display: block; }
+.reminder { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-color: #eab308; }
+.menu .btn { text-align: left; }
+.restore-ready .btn { text-align: left; height: auto; padding-top: 10px; padding-bottom: 10px; }
+.restore-ready .btn .small-text { font-weight: 400; opacity: .85; }

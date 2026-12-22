@@ -6,7 +6,8 @@ import {
   setTransactionsCategory,
 } from '../data/repository';
 import { learnFromEdits } from '../import/accept';
-import { todayIso, addDays } from '../domain/clock';
+import { todayIso, addDays, now } from '../domain/clock';
+import { backupReminder } from '../export/reminder';
 import { formatDay, formatMoney } from '../domain/money';
 import { bumpData, navigate, showToast, useApp } from './store';
 import { Sheet } from './Sheet';
@@ -71,7 +72,7 @@ function Row(props: { tx: Transaction; cat?: Category; selecting: boolean; check
 }
 
 export function TransactionsScreen() {
-  const { categories, dataVersion } = useApp();
+  const { categories, dataVersion, settings } = useApp();
   const [all, setAll] = useState<Transaction[] | null>(null);
   const [query, setQuery] = useState('');
   const [catFilter, setCatFilter] = useState('');
@@ -82,6 +83,7 @@ export function TransactionsScreen() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [categorySheet, setCategorySheet] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
   const [hintSeen, setHintSeen] = useState(() => localStorage.getItem('tx-select-hint') === '1');
   const listRef = useRef<HTMLDivElement>(null);
@@ -112,6 +114,7 @@ export function TransactionsScreen() {
       ),
     [all, query, catById, showUncat, activeCat],
   );
+  const reminder = useMemo(() => backupReminder(settings, all ?? [], now()), [settings, all]);
   const shown = filtered.slice(0, limit);
   orderedRef.current = shown.map((tx) => tx.id);
   const filtering = showUncat || !!activeCat || !!query.trim();
@@ -203,6 +206,7 @@ export function TransactionsScreen() {
             )}
             <button class="icon-btn" aria-label={t('settings.categories')} onClick={() => navigate('/categories')}>🏷️</button>
             <button class="icon-btn" aria-label={t('settings.title')} onClick={() => navigate('/settings')}>⚙️</button>
+            <button class="icon-btn" aria-label={t('menu.more')} title={t('menu.more')} onClick={() => setMenuOpen(true)}>⋮</button>
           </>
         )}
       </header>
@@ -223,6 +227,13 @@ export function TransactionsScreen() {
               {t('import.discard')}
             </button>
           </div>
+        </section>
+      )}
+
+      {reminder && (
+        <section class="card reminder" role="status">
+          <span>{reminder.never ? t('backup.bannerNever') : t('backup.bannerDays', { n: reminder.days })}</span>
+          <button class="btn small primary" onClick={() => navigate('/backup')}>{t('backup.bannerCta')}</button>
         </section>
       )}
 
@@ -316,6 +327,17 @@ export function TransactionsScreen() {
             {t('tx.deleteSelected', { n: selIds.length })}
           </button>
         </div>
+      )}
+
+      {menuOpen && (
+        <Sheet title={t('menu.more')} onClose={() => setMenuOpen(false)}>
+          <div class="form menu">
+            <button class="btn" onClick={() => navigate('/backup')}>💾 {t('backup.title')}</button>
+            <button class="btn" onClick={() => navigate('/import')}>⬆ {t('import.button')}</button>
+            <button class="btn" onClick={() => navigate('/rules')}>🧠 {t('settings.rules')}</button>
+            <button class="btn" onClick={() => navigate('/categories')}>🏷️ {t('settings.categories')}</button>
+          </div>
+        </Sheet>
       )}
 
       {categorySheet && (

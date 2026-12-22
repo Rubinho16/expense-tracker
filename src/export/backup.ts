@@ -1,0 +1,341 @@
+/**
+ * Backup completo (ZIP) e restauro. Formato documentado em docs/data-model.md.
+ *
+ *   expense-tracker-backup-AAAA-MM-DD.zip
+ *     backup.json    { transactions, categories, rules, profiles, batches, fxRates, settings }
+ *     manifest.json  { appName, schemaVersion, exportedAt, counts, checksum (SHA-256 de backup.json) }
+ */
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { db } from '../data/db';
+import { newId } from '../data/repository';
+import {
+  SCHEMA_VERSION,
+  type Category,
+  type CategoryRule,
+  type FxRate,
+  type ImportBatch,
+  type ImportProfile,
+  type Settings,
+  type Transaction,
+} from '../data/types';
+import { nowIso } from '../domain/clock';
+import { sha256HexBytes } from '../domain/hash';
+
+export const BACKUP_APP_NAME = 'expense-tracker';
+
+export interface BackupData {
+  transactions: Transaction[];
+  categories: Category[];
+  rules: CategoryRule[];
+  profiles: ImportProfile[];
+  batches: ImportBatch[];
+  fxRates: FxRate[];
+  settings: Settings | null;
+}
+
+export interface Manifest {
+  appName: string;
+  schemaVersion: number;
+  exportedAt: string;
+  counts: Record<keyof BackupData, number>;
+  checksum: string;
+}
+
+const TABLES = ['transactions', 'categories', 'rules', 'profiles', 'batches', 'fxRates'] as const;
+type TableName = (typeof TABLES)[number];
+
+/* ───────────── Exportar ───────────── */
+
+export async function collectBackupData(): Promise<BackupData> {
+  return db.transaction('r', [db.transactions, db.categories, db.rules, db.profiles, db.batches, db.fxRates, db.settings], async () => ({
+    transactions: await db.transactions.toArray(),
+    categories: await db.categories.orderBy('order').toArray(),
+    rules: await db.rules.toArray(),
+    profiles: await db.profiles.toArray(),
+    batches: await db.batches.toArray(),
+    fxRates: await db.fxRates.toArray(),
+    settings: (await db.settings.get('main')) ?? null,
+  }));
+}
+
+export function countsOf(d: BackupData): Manifest['counts'] {
+  return {
+    transactions: d.transactions.length,
+    categories: d.categories.length,
+    rules: d.rules.length,
+    profiles: d.profiles.length,
+    batches: d.batches.length,
+    fxRates: d.fxRates.length,
+    settings: d.settings ? 1 : 0,
+  };
+}
+
+export async function buildBackupZip(data: BackupData, exportedAt: string = nowIso()): Promise<{ bytes: Uint8Array; manifest: Manifest }> {
+  const backupBytes = strToU8(JSON.stringify(data));
+  const manifest: Manifest = {
+    appName: BACKUP_APP_NAME,
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt,
+    counts: countsOf(data),
+    checksum: await sha256HexBytes(backupBytes),
+  };
+  const bytes = zipSync({ 'backup.json': backupBytes, 'manifest.json': strToU8(JSON.stringify(manifest, null, 2)) }, { level: 6 });
+  return { bytes, manifest };
+}
+
+/* ───────────── Ler e validar ───────────── */
+
+export type BackupErrorCode = 'NOT_ZIP' | 'MISSING_FILES' | 'BAD_MANIFEST' | 'WRONG_APP' | 'BAD_CHECKSUM' | 'TOO_NEW' | 'BAD_DATA';
+
+export class BackupError extends Error {
+  constructor(public code: BackupErrorCode) {
+    super(code);
+    this.name = 'BackupError';
+  }
+}
+
+export interface ParsedBackup {
+  manifest: Manifest;
+  data: BackupData;
+  /** Versão do esquema de onde veio o backup (antes de migrar). */
+  fromVersion: number;
+}
+
+/**
+ * Migrações do conteúdo do backup, de uma versão do esquema para a seguinte.
+ * Ao subir SCHEMA_VERSION, acrescentar aqui o passo de `n` para `n + 1`.
+ */
+const MIGRATIONS: Record<number, (d: BackupData) => BackupData> = {
+  // v1 -> v2: acrescenta a tabela de rascunhos (fora do backup) e `Transaction.completedDate` (opcional). Sem alterações aos dados.
+  1: (d) => d,
+};
+
+export function migrateBackup(data: BackupData, from: number, to: number = SCHEMA_VERSION): BackupData {
+  let cur = data;
+  for (let v = from; v < to; v++) cur = MIGRATIONS[v]?.(cur) ?? cur;
+  return cur;
+}
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+
+function validateData(raw: unknown): BackupData {
+  if (!isObj(raw)) throw new BackupError('BAD_DATA');
+  for (const k of TABLES) if (!Array.isArray(raw[k])) throw new BackupError('BAD_DATA');
+  const arr = (k: TableName) => raw[k] as Record<string, unknown>[];
+  const needIds = (k: TableName, field: string) => {
+    if (!arr(k).every((r) => isObj(r) && typeof r[field] === 'string' && (r[field] as string).length > 0)) throw new BackupError('BAD_DATA');
+  };
+  needIds('transactions', 'id');
+  needIds('categories', 'id');
+  needIds('rules', 'id');
+  needIds('profiles', 'id');
+  needIds('batches', 'id');
+  needIds('fxRates', 'date');
+  if (!arr('transactions').every((t) => typeof t.date === 'string' && typeof t.amount === 'number' && typeof t.currency === 'string')) throw new BackupError('BAD_DATA');
+  if (!arr('categories').every((c) => typeof c.name === 'string')) throw new BackupError('BAD_DATA');
+  if (raw.settings !== null && raw.settings !== undefined && !isObj(raw.settings)) throw new BackupError('BAD_DATA');
+  return { ...(raw as unknown as BackupData), settings: (raw.settings as Settings | null | undefined) ?? null };
+}
+
+/** Valida e lê um ZIP de backup. Nunca altera a base de dados. */
+export async function readBackup(bytes: Uint8Array): Promise<ParsedBackup> {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(bytes);
+  } catch {
+    throw new BackupError('NOT_ZIP');
+  }
+  if (!files['backup.json'] || !files['manifest.json']) throw new BackupError('MISSING_FILES');
+
+  let manifest: Manifest;
+  try {
+    manifest = JSON.parse(strFromU8(files['manifest.json'])) as Manifest;
+  } catch {
+    throw new BackupError('BAD_MANIFEST');
+  }
+  if (!isObj(manifest) || typeof manifest.schemaVersion !== 'number' || typeof manifest.checksum !== 'string' || !isObj(manifest.counts)) {
+    throw new BackupError('BAD_MANIFEST');
+  }
+  if (manifest.appName !== BACKUP_APP_NAME) throw new BackupError('WRONG_APP');
+  if ((await sha256HexBytes(files['backup.json'])) !== manifest.checksum) throw new BackupError('BAD_CHECKSUM');
+  if (manifest.schemaVersion > SCHEMA_VERSION) throw new BackupError('TOO_NEW');
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(strFromU8(files['backup.json']));
+  } catch {
+    throw new BackupError('BAD_DATA');
+  }
+  const data = migrateBackup(validateData(raw), manifest.schemaVersion);
+  const counts = countsOf(data);
+  for (const k of Object.keys(counts) as (keyof BackupData)[]) {
+    if (manifest.counts[k] !== counts[k]) throw new BackupError('BAD_DATA'); // o manifesto não bate com o conteúdo
+  }
+  return { manifest, data, fromVersion: manifest.schemaVersion };
+}
+
+/* ───────────── Restaurar ───────────── */
+
+export type RestoreMode = 'merge' | 'replace';
+export interface TableResult {
+  added: number;
+  updated: number;
+  ignored: number;
+}
+export type RestoreResult = Record<TableName, TableResult>;
+
+const blank = (): TableResult => ({ added: 0, updated: 0, ignored: 0 });
+const newer = (a: string | undefined, b: string | undefined) => (a ?? '') > (b ?? '');
+
+/**
+ * Restaura os dados num só passo (atómico: ou entra tudo ou nada).
+ * - replace: apaga os dados atuais e repõe os do backup.
+ * - merge: junta por `id`. O que já existe é mantido; em conflito prevalece o `updatedAt` mais recente.
+ *   Transações com o mesmo `importHash` não são duplicadas. Categorias com o mesmo nome (sem distinguir
+ *   maiúsculas) contam como a mesma, e as referências do backup são redirecionadas.
+ */
+export async function restoreBackup(data: BackupData, mode: RestoreMode): Promise<RestoreResult> {
+  const res = Object.fromEntries(TABLES.map((t) => [t, blank()])) as RestoreResult;
+
+  await db.transaction('rw', [db.transactions, db.categories, db.rules, db.profiles, db.batches, db.fxRates, db.settings, db.drafts], async () => {
+    if (mode === 'replace') {
+      await Promise.all([db.transactions, db.categories, db.rules, db.profiles, db.batches, db.fxRates, db.drafts].map((t) => t.clear()));
+      await db.transactions.bulkPut(data.transactions);
+      await db.categories.bulkPut(data.categories);
+      await db.rules.bulkPut(data.rules);
+      await db.profiles.bulkPut(data.profiles);
+      await db.batches.bulkPut(data.batches);
+      await db.fxRates.bulkPut(data.fxRates);
+      const s = data.settings;
+      await db.settings.put({
+        id: 'main',
+        language: s?.language ?? 'pt-PT',
+        baseCurrency: 'EUR',
+        schemaVersion: SCHEMA_VERSION,
+        lastBackupAt: s?.lastBackupAt ?? null,
+        backupReminderEnabled: s?.backupReminderEnabled ?? true,
+        onboardingDone: s?.onboardingDone ?? data.categories.length > 0,
+      });
+      for (const t of TABLES) res[t].added = data[t].length;
+      return;
+    }
+
+    // ── juntar ──
+    // Categorias
+    const cats = await db.categories.toArray();
+    const catById = new Map(cats.map((c) => [c.id, c]));
+    const catByName = new Map(cats.map((c) => [c.name.trim().toLocaleLowerCase(), c]));
+    const remap = new Map<string, string>();
+    let nextOrder = cats.reduce((m, c) => Math.max(m, c.order), -1) + 1;
+    for (const c of [...data.categories].sort((a, b) => a.order - b.order)) {
+      const byId = catById.get(c.id);
+      if (byId) {
+        const clash = catByName.get(c.name.trim().toLocaleLowerCase());
+        if (newer(c.updatedAt, byId.updatedAt) && (!clash || clash.id === c.id)) {
+          await db.categories.put({ ...c, order: byId.order });
+          res.categories.updated++;
+        } else res.categories.ignored++;
+        continue;
+      }
+      const sameName = catByName.get(c.name.trim().toLocaleLowerCase());
+      if (sameName) {
+        remap.set(c.id, sameName.id);
+        res.categories.ignored++;
+        continue;
+      }
+      const added = { ...c, order: nextOrder++ };
+      await db.categories.add(added);
+      catById.set(added.id, added);
+      catByName.set(added.name.trim().toLocaleLowerCase(), added);
+      res.categories.added++;
+    }
+    const cat = (id: string | null) => (id ? (remap.get(id) ?? id) : null);
+
+    // Transações
+    const existingIds = new Map((await db.transactions.toArray()).map((t) => [t.id, t]));
+    const existingHashes = new Set([...existingIds.values()].map((t) => t.importHash).filter((h): h is string => !!h));
+    for (const t of data.transactions) {
+      const cur = existingIds.get(t.id);
+      if (cur) {
+        if (newer(t.updatedAt, cur.updatedAt)) {
+          await db.transactions.put({ ...t, categoryId: cat(t.categoryId) });
+          res.transactions.updated++;
+        } else res.transactions.ignored++;
+      } else if (t.importHash && existingHashes.has(t.importHash)) {
+        res.transactions.ignored++;
+      } else {
+        await db.transactions.add({ ...t, categoryId: cat(t.categoryId) });
+        if (t.importHash) existingHashes.add(t.importHash);
+        res.transactions.added++;
+      }
+    }
+
+    // Regras (únicas por comerciante)
+    const rules = await db.rules.toArray();
+    const ruleByMerchant = new Map(rules.map((r) => [r.merchant, r]));
+    const ruleIds = new Set(rules.map((r) => r.id));
+    for (const r of data.rules) {
+      const cur = ruleByMerchant.get(r.merchant);
+      if (cur) {
+        if (newer(r.updatedAt, cur.updatedAt)) {
+          await db.rules.put({ ...r, id: cur.id, categoryId: cat(r.categoryId) });
+          res.rules.updated++;
+        } else res.rules.ignored++;
+      } else {
+        const id = ruleIds.has(r.id) ? newId() : r.id;
+        const added = { ...r, id, categoryId: cat(r.categoryId) };
+        await db.rules.add(added);
+        ruleByMerchant.set(added.merchant, added);
+        ruleIds.add(id);
+        res.rules.added++;
+      }
+    }
+
+    // Perfis de importação (um por assinatura de cabeçalho)
+    const profiles = await db.profiles.toArray();
+    const profById = new Map(profiles.map((p) => [p.id, p]));
+    const sigs = new Set(profiles.map((p) => p.headerSignature));
+    for (const p of data.profiles) {
+      const cur = profById.get(p.id);
+      if (cur) {
+        if (newer(p.updatedAt, cur.updatedAt)) {
+          await db.profiles.put(p);
+          res.profiles.updated++;
+        } else res.profiles.ignored++;
+      } else if (sigs.has(p.headerSignature)) {
+        res.profiles.ignored++;
+      } else {
+        await db.profiles.add(p);
+        sigs.add(p.headerSignature);
+        res.profiles.added++;
+      }
+    }
+
+    // Lotes de importação
+    const batchIds = new Set((await db.batches.toArray()).map((b) => b.id));
+    for (const b of data.batches) {
+      if (batchIds.has(b.id)) res.batches.ignored++;
+      else {
+        await db.batches.add(b);
+        res.batches.added++;
+      }
+    }
+
+    // Taxas em cache: acrescenta as datas que faltam e as moedas que faltam
+    for (const f of data.fxRates) {
+      const cur = await db.fxRates.get(f.date);
+      if (!cur) {
+        await db.fxRates.add(f);
+        res.fxRates.added++;
+      } else {
+        const merged = { ...f.rates, ...cur.rates };
+        if (Object.keys(merged).length > Object.keys(cur.rates).length) {
+          await db.fxRates.put({ ...cur, rates: merged });
+          res.fxRates.updated++;
+        } else res.fxRates.ignored++;
+      }
+    }
+    // As definições locais mantêm-se.
+  });
+  return res;
+}

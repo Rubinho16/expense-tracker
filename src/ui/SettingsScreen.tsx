@@ -34,6 +34,7 @@ export function SettingsScreen() {
         <button class="btn" onClick={() => navigate('/categories')}>🏷️ {t('settings.categories')}</button>
         <button class="btn" onClick={() => navigate('/rules')}>🧠 {t('settings.rules')}</button>
         <button class="btn" onClick={() => navigate('/import')}>⬆ {t('settings.importCsv')}</button>
+        <button class="btn" onClick={() => navigate('/backup')}>💾 {t('backup.title')}</button>
       </section>
 
       <section class="card">

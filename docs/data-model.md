@@ -82,8 +82,50 @@ Registo único com `id: "main"`. `{ language: "pt-PT"|"en", baseCurrency: "EUR",
 - `listCategories`, `createCategory`, `updateCategory`, `reorderCategories`, `deleteCategory(id, moveToId|null)`, `categoryUsageCounts`.
 - `listRules`, `getSettings`, `updateSettings`.
 
-## Formato do backup (a implementar na tarefa 13)
-`expense-tracker-backup-AAAA-MM-DD.zip` contém:
-- `backup.json`: `{ transactions[], categories[], rules[], profiles[], batches[], fxRates[], settings }`
-- `manifest.json`: `{ appName, schemaVersion, exportedAt, counts{ <tabela>: n }, checksum (SHA-256 hex do backup.json) }`
+## Formato do backup
 
+Gerado em `src/export/backup.ts`. Nome: `expense-tracker-backup-AAAA-MM-DD.zip`. Contém dois ficheiros:
+
+### backup.json
+```
+{
+  transactions: Transaction[],
+  categories:   Category[],
+  rules:        CategoryRule[],
+  profiles:     ImportProfile[],
+  batches:      ImportBatch[],
+  fxRates:      FxRate[],
+  settings:     Settings | null
+}
+```
+Os registos têm exatamente a forma das tabelas descritas acima. O rascunho da importação (`drafts`) não entra no backup.
+
+### manifest.json
+```
+{
+  appName:       "expense-tracker",
+  schemaVersion: 2,
+  exportedAt:    "2026-12-19T10:00:00.000Z",
+  counts:        { transactions, categories, rules, profiles, batches, fxRates, settings },
+  checksum:      "<SHA-256 em hexadecimal dos bytes de backup.json>"
+}
+```
+
+### Validação ao restaurar
+O ZIP é recusado, sem alterar nada, se: não for um ZIP, faltar um dos ficheiros, o manifesto for ilegível, `appName` for outro, o checksum não bater, `schemaVersion` for maior que a da app ("Atualiza a app antes de restaurar"), os dados forem inválidos, ou as contagens do manifesto não baterem com o conteúdo.
+Backups de versões anteriores são migrados (`MIGRATIONS` em `src/export/backup.ts`; ao subir `SCHEMA_VERSION`, acrescentar o passo correspondente).
+
+### Modos de restauro (sempre atómicos)
+- **Substituir:** apaga transações, categorias, regras, perfis, lotes, taxas e rascunho, e repõe os do backup. As definições também vêm do backup.
+- **Juntar:** junta por `id`. O que já existe mantém-se; em conflito prevalece o `updatedAt` mais recente.
+  - Transações com o mesmo `importHash` não são duplicadas (mesmo com ids diferentes).
+  - Categorias com o mesmo nome (sem distinguir maiúsculas) contam como a mesma; as referências do backup (transações e regras) são redirecionadas.
+  - Regras são únicas por `merchant`; perfis por `headerSignature`.
+  - Taxas em cache: acrescentam-se as datas e moedas que faltam.
+  - As definições locais mantêm-se.
+
+## Exportação Excel (só leitura)
+`expense-tracker-AAAA-MM-DD.xlsx`, gerado em `src/export/xlsx.ts`. Não serve para restaurar.
+- **Transações:** Data (data real), Descrição, Comerciante, Categoria, Tipo, Montante (número, moeda original), Moeda, Montante EUR (número), Taxa, Origem. Cabeçalho fixo e filtros ativos.
+- **Resumo:** total em EUR por categoria × mês (mês de `date`), em dois blocos: despesas (valor positivo gasto, com reembolsos a abater) e receitas. Transferências não entram.
+- **Categorias:** nome, ícone, cor, ordem e número de transações.
