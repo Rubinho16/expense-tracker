@@ -19,6 +19,7 @@ import { bumpData, navigate, showToast, useApp } from './store';
 import { CategoryChips } from './CategoryChips';
 import { CurrencyPicker } from './CurrencyPicker';
 import { MicButton } from './MicButton';
+import { ClearableInput } from './ClearableInput';
 
 const errorKey = {
   amount: 'form.err.amount',
@@ -198,19 +199,13 @@ export function TransactionForm(props: { editId?: string }) {
 
         <div>
           <div class="label">{t('form.category')}</div>
-          <CategoryChips categories={categories} counts={counts} selected={categoryId} onSelect={setCategoryId} />
+          <CategoryChips categories={categories} counts={counts} selected={categoryId} onSelect={setCategoryId} selectParentOnOpen />
         </div>
 
         <div>
           <div class="label">{t('form.description')}</div>
           <div class="desc-row">
-            <input
-              type="text"
-              value={description}
-              maxLength={200}
-              aria-label={t('form.description')}
-              onInput={(e) => setDescription(e.currentTarget.value)}
-            />
+            <ClearableInput value={description} maxLength={200} ariaLabel={t('form.description')} onValue={setDescription} />
             <MicButton onText={(txt) => setDescription((d) => (d ? `${d} ${txt}` : txt))} />
           </div>
         </div>

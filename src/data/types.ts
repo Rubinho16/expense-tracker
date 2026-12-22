@@ -45,8 +45,11 @@ export interface Transaction {
 export interface Category {
   id: string;
   name: string;
+  /** Categoria principal, se esta for uma subcategoria (só um nível). null = categoria principal. */
+  parentId: string | null;
   icon: string; // emoji
   color: string; // #rrggbb
+  /** Ordem entre irmãs (categorias principais entre si; subcategorias dentro da mesma principal). */
   order: number;
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
@@ -219,5 +222,5 @@ export interface ImportDraft {
   rulesLearned?: number;
 }
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 

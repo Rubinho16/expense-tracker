@@ -1,12 +1,13 @@
 # Modelo de dados
 
 Contrato entre o Módulo 1 (Registo) e o Módulo 2 (Análise). Fonte de verdade em código: `src/data/types.ts`.
-Esquema atual: **versão 3** (`SCHEMA_VERSION`).
+Esquema atual: **versão 4** (`SCHEMA_VERSION`).
 
 | Versão | Alteração |
 |---|---|
 | 1 | Transações, categorias, regras, perfis, lotes, taxas, definições |
 | 2 | Tabela `drafts` (rascunho da importação de CSV). Campo opcional `Transaction.completedDate` |
+| 4 | Subcategorias: campo `Category.parentId` (as categorias existentes passam a principais) |
 | 3 | Tabela `descriptionRules` (regras manuais de substituição da descrição). Campo opcional `Transaction.originalDescription` |
 
 ## Regras de estabilidade
@@ -44,7 +45,12 @@ Esquema atual: **versão 3** (`SCHEMA_VERSION`).
 | createdAt, updatedAt | string | ISO datetime |
 
 ### Category (`categories`)
-`{ id, name, icon (emoji), color (#rrggbb), order, createdAt, updatedAt }`. Nomes únicos sem distinguir maiúsculas (imposto pelo repositório).
+`{ id, name, parentId, icon (emoji), color (#rrggbb), order, createdAt, updatedAt }`.
+- **Subcategorias (um só nível):** `parentId` aponta para uma categoria principal, ou é `null` numa principal. Uma subcategoria não tem subcategorias.
+- `Transaction.categoryId` pode ser uma principal ou uma subcategoria. Para somar uma principal **com** as subcategorias, usar `withDescendants(categories, id)` (`src/domain/categories.ts`) em `listTransactions({ categoryIds })`. Para agrupar por principal, `rootId(byId, categoryId)`. Nome para mostrar: `categoryLabel` ("Casa › Renda").
+- `order` é a ordem entre irmãs (principais entre si; subcategorias dentro da mesma principal).
+- Nomes únicos entre irmãs, sem distinguir maiúsculas (imposto pelo repositório).
+- Apagar uma principal apaga as subcategorias; as transações e regras de todas vão para o destino escolhido.
 
 ### CategoryRule (`rules`)
 `{ id, merchant (único), categoryId, type, confirmations, corrections, lastUsedAt, updatedAt }`
@@ -126,13 +132,13 @@ Backups de versões anteriores são migrados (um backup v2 não tem `description
 - **Substituir:** apaga transações, categorias, regras, perfis, lotes, taxas e rascunho, e repõe os do backup. As definições também vêm do backup.
 - **Juntar:** junta por `id`. O que já existe mantém-se; em conflito prevalece o `updatedAt` mais recente.
   - Transações com o mesmo `importHash` não são duplicadas (mesmo com ids diferentes).
-  - Categorias com o mesmo nome (sem distinguir maiúsculas) contam como a mesma; as referências do backup (transações e regras) são redirecionadas.
+  - Categorias com o mesmo nome entre irmãs (sem distinguir maiúsculas) contam como a mesma; a estrutura (principal e ordem) das que já existem é a deste dispositivo; as referências do backup (transações e regras) são redirecionadas.
   - Regras são únicas por `merchant`; regras de descrição por `matchKey`; perfis por `headerSignature`.
   - Taxas em cache: acrescentam-se as datas e moedas que faltam.
   - As definições locais mantêm-se.
 
 ## Exportação Excel (só leitura)
 `expense-tracker-AAAA-MM-DD.xlsx`, gerado em `src/export/xlsx.ts`. Não serve para restaurar.
-- **Transações:** Data (data real), Descrição, Comerciante, Categoria, Tipo, Montante (número, moeda original), Moeda, Montante EUR (número), Taxa, Origem. Cabeçalho fixo e filtros ativos.
-- **Resumo:** total em EUR por categoria × mês (mês de `date`), em dois blocos: despesas (valor positivo gasto, com reembolsos a abater) e receitas. Transferências não entram.
-- **Categorias:** nome, ícone, cor, ordem e número de transações.
+- **Transações:** Data (data real), Descrição, Comerciante, Categoria (principal), Subcategoria, Tipo, Montante (número, moeda original), Moeda, Montante EUR (número), Taxa, Origem. Cabeçalho fixo e filtros ativos.
+- **Resumo:** total em EUR por categoria principal × mês (as subcategorias somam na principal) (mês de `date`), em dois blocos: despesas (valor positivo gasto, com reembolsos a abater) e receitas. Transferências não entram.
+- **Categorias:** nome, categoria principal (vazia nas principais), ícone, cor, ordem e número de transações.

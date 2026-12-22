@@ -4,6 +4,7 @@ import type { CategoryRule, TxType } from '../data/types';
 import { categoryUsageCounts, deleteRule, listRules, updateRule } from '../data/repository';
 import { navigate, useApp } from './store';
 import { CategoryChips } from './CategoryChips';
+import { categoryLabel } from '../domain/categories';
 import { Sheet } from './Sheet';
 
 const TYPES: TxType[] = ['expense', 'income', 'transfer'];
@@ -24,7 +25,7 @@ export function RulesScreen() {
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const shown = (rules ?? []).filter((r) => {
     const q = query.trim().toLocaleLowerCase();
-    return !q || r.merchant.toLocaleLowerCase().includes(q) || (catById.get(r.categoryId ?? '')?.name ?? '').toLocaleLowerCase().includes(q);
+    return !q || r.merchant.toLocaleLowerCase().includes(q) || categoryLabel(catById, r.categoryId).toLocaleLowerCase().includes(q);
   });
   const rule = rules?.find((r) => r.id === editing);
 
@@ -58,7 +59,7 @@ export function RulesScreen() {
                 <span class="tx-main">
                   <span class="tx-title">{r.merchant}</span>
                   <span class="muted small-text">
-                    {c?.name ?? t(`type.${r.type}` as Key)} · {t('rules.stats', { n: r.confirmations, c: r.corrections })}
+                    {c ? categoryLabel(catById, c.id) : t(`type.${r.type}` as Key)} · {t('rules.stats', { n: r.confirmations, c: r.corrections })}
                   </span>
                 </span>
               </button>

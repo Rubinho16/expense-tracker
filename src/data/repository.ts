@@ -23,7 +23,7 @@ import {
 export const newId = (): string => crypto.randomUUID();
 
 export class RepoError extends Error {
-  constructor(public code: 'EMPTY_NAME' | 'DUPLICATE_NAME' | 'NOT_FOUND' | 'INVALID_TARGET' | 'SAME_TEXT', message?: string) {
+  constructor(public code: 'EMPTY_NAME' | 'DUPLICATE_NAME' | 'NOT_FOUND' | 'INVALID_TARGET' | 'INVALID_PARENT' | 'SAME_TEXT', message?: string) {
     super(message ?? code);
     this.name = 'RepoError';
   }
@@ -122,6 +122,9 @@ export const restoreTransaction = (tx: Transaction) => db.transactions.put(tx);
 export const findTransactionByHash = (hash: string) => db.transactions.where('importHash').equals(hash).first();
 
 /* ───────────── Categorias ───────────── */
+// Um nível de subcategorias: Category.parentId aponta para uma categoria principal (ou é null).
+// `categoryId` de uma transação pode ser uma principal ou uma subcategoria. Para somar uma categoria
+// com as subcategorias, usar `withDescendants` (src/domain/categories.ts) em `listTransactions({ categoryIds })`.
 
 const norm = (s: string) => s.trim().toLocaleLowerCase();
 
@@ -129,25 +132,46 @@ export async function listCategories(): Promise<Category[]> {
   return db.categories.orderBy('order').toArray();
 }
 
-async function assertUniqueName(name: string, exceptId?: string): Promise<string> {
+const siblings = (all: Category[], parentId: string | null) => all.filter((c) => (c.parentId ?? null) === parentId);
+
+/** Nomes únicos entre irmãs (sem distinguir maiúsculas). */
+function assertUniqueName(all: Category[], name: string, parentId: string | null, exceptId?: string): string {
   const clean = name.trim();
   if (!clean) throw new RepoError('EMPTY_NAME');
-  const all = await db.categories.toArray();
-  if (all.some((c) => c.id !== exceptId && norm(c.name) === norm(clean))) throw new RepoError('DUPLICATE_NAME');
+  if (siblings(all, parentId).some((c) => c.id !== exceptId && norm(c.name) === norm(clean))) throw new RepoError('DUPLICATE_NAME');
   return clean;
 }
 
-export async function createCategory(input: { name: string; icon?: string; color?: string }): Promise<Category> {
+/** A principal tem de existir e de ser principal (só há um nível). */
+function assertParent(all: Category[], parentId: string | null, selfId?: string): void {
+  if (!parentId) return;
+  const p = all.find((c) => c.id === parentId);
+  if (!p || p.parentId || parentId === selfId) throw new RepoError('INVALID_PARENT');
+  if (selfId && all.some((c) => c.parentId === selfId)) throw new RepoError('INVALID_PARENT'); // quem tem subcategorias não pode ser subcategoria
+}
+
+const nextOrder = (all: Category[], parentId: string | null) => siblings(all, parentId).reduce((m, c) => Math.max(m, c.order), -1) + 1;
+
+async function compactOrder(parentId: string | null): Promise<void> {
+  const all = await db.categories.toArray();
+  const sib = siblings(all, parentId).sort((a, b) => a.order - b.order);
+  for (let i = 0; i < sib.length; i++) if (sib[i].order !== i) await db.categories.update(sib[i].id, { order: i });
+}
+
+export async function createCategory(input: { name: string; icon?: string; color?: string; parentId?: string | null }): Promise<Category> {
   return db.transaction('rw', db.categories, async () => {
-    const name = await assertUniqueName(input.name);
-    const count = await db.categories.count();
+    const all = await db.categories.toArray();
+    const parentId = input.parentId ?? null;
+    assertParent(all, parentId);
+    const name = assertUniqueName(all, input.name, parentId);
     const ts = nowIso();
     const cat: Category = {
       id: newId(),
       name,
+      parentId,
       icon: input.icon ?? '🏷️',
       color: input.color ?? '#64748b',
-      order: count,
+      order: nextOrder(all, parentId),
       createdAt: ts,
       updatedAt: ts,
     };
@@ -156,18 +180,30 @@ export async function createCategory(input: { name: string; icon?: string; color
   });
 }
 
-export async function updateCategory(id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color'>>): Promise<Category> {
+export async function updateCategory(id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color' | 'parentId'>>): Promise<Category> {
   return db.transaction('rw', db.categories, async () => {
-    const cur = await db.categories.get(id);
+    const all = await db.categories.toArray();
+    const cur = all.find((c) => c.id === id);
     if (!cur) throw new RepoError('NOT_FOUND');
-    const name = patch.name !== undefined ? await assertUniqueName(patch.name, id) : cur.name;
-    const next: Category = { ...cur, ...patch, name, updatedAt: nowIso() };
+    const oldParent = cur.parentId ?? null;
+    const parentId = patch.parentId !== undefined ? patch.parentId : oldParent;
+    if (parentId !== oldParent) assertParent(all, parentId, id);
+    const name = assertUniqueName(all, patch.name ?? cur.name, parentId, id);
+    const next: Category = {
+      ...cur,
+      ...patch,
+      name,
+      parentId,
+      order: parentId !== oldParent ? nextOrder(all, parentId) : cur.order,
+      updatedAt: nowIso(),
+    };
     await db.categories.put(next);
+    if (parentId !== oldParent) await compactOrder(oldParent);
     return next;
   });
 }
 
-/** Define a ordem pela posição no array de ids. */
+/** Define a ordem pela posição no array de ids (usar com irmãs: principais, ou subcategorias da mesma principal). */
 export async function reorderCategories(orderedIds: string[]): Promise<void> {
   await db.transaction('rw', db.categories, async () => {
     const ts = nowIso();
@@ -187,28 +223,27 @@ export async function categoryUsageCounts(): Promise<Map<string, number>> {
 }
 
 /**
- * Apaga uma categoria. As transações vão para `moveToId` (ou ficam sem categoria se null).
- * As regras aprendidas passam para `moveToId` ou são removidas se null. Atómico.
+ * Apaga uma categoria e as suas subcategorias. As transações de todas vão para `moveToId` (ou ficam sem
+ * categoria se null). As regras aprendidas passam para `moveToId` ou são removidas se null. Atómico.
  */
-export async function deleteCategory(id: string, moveToId: string | null): Promise<{ movedTransactions: number }> {
-  if (moveToId === id) throw new RepoError('INVALID_TARGET');
+export async function deleteCategory(id: string, moveToId: string | null): Promise<{ movedTransactions: number; deletedCategories: number }> {
   return db.transaction('rw', [db.categories, db.transactions, db.rules], async () => {
-    if (moveToId && !(await db.categories.get(moveToId))) throw new RepoError('INVALID_TARGET');
-    if (!(await db.categories.get(id))) throw new RepoError('NOT_FOUND');
+    const all = await db.categories.toArray();
+    const cat = all.find((c) => c.id === id);
+    if (!cat) throw new RepoError('NOT_FOUND');
+    const gone = new Set([id, ...all.filter((c) => c.parentId === id).map((c) => c.id)]);
+    if (moveToId && (gone.has(moveToId) || !all.some((c) => c.id === moveToId))) throw new RepoError('INVALID_TARGET');
     const ts = nowIso();
-    const affected = await db.transactions.where('categoryId').equals(id).toArray();
+    const affected = await db.transactions.where('categoryId').anyOf([...gone]).toArray();
     for (const t of affected) await db.transactions.update(t.id, { categoryId: moveToId, updatedAt: ts });
-    if (moveToId) {
-      const rules = await db.rules.where('categoryId').equals(id).toArray();
-      for (const r of rules) await db.rules.update(r.id, { categoryId: moveToId, updatedAt: ts });
-    } else {
-      await db.rules.where('categoryId').equals(id).delete();
+    const rules = await db.rules.where('categoryId').anyOf([...gone]).toArray();
+    for (const r of rules) {
+      if (moveToId) await db.rules.update(r.id, { categoryId: moveToId, updatedAt: ts });
+      else await db.rules.delete(r.id);
     }
-    await db.categories.delete(id);
-    // compacta a ordem
-    const rest = await db.categories.orderBy('order').toArray();
-    for (let i = 0; i < rest.length; i++) if (rest[i].order !== i) await db.categories.update(rest[i].id, { order: i });
-    return { movedTransactions: affected.length };
+    await db.categories.bulkDelete([...gone]);
+    await compactOrder(cat.parentId ?? null);
+    return { movedTransactions: affected.length, deletedCategories: gone.size };
   });
 }
 

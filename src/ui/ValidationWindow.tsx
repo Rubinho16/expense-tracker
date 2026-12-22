@@ -10,6 +10,8 @@ import {
 } from '../import/draftOps';
 import { bumpData, showToast, useApp } from './store';
 import { CategoryChips } from './CategoryChips';
+import { ClearableInput } from './ClearableInput';
+import { categoryLabel } from '../domain/categories';
 import { reasonText } from './reason';
 import { Sheet } from './Sheet';
 
@@ -284,7 +286,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                   <span class="v-pills">
                     <button class="pill" onClick={() => openEditor([r.id])} aria-label={t('v.type')}>{t(`type.${r.type}` as Key)}</button>
                     <button class={'pill cat' + (needsCategory(r) ? ' missing' : '')} onClick={() => openEditor([r.id])} aria-label={t('v.category')}>
-                      {cat ? `${cat.icon} ${cat.name}` : r.type === 'transfer' ? '↔' : t('v.noCategory')}
+                      {cat ? `${cat.icon} ${categoryLabel(catById, cat.id)}` : r.type === 'transfer' ? '↔' : t('v.noCategory')}
                     </button>
                     <button class={`pill badge lv-${lv}`} onClick={() => toggleReason(r.id)} aria-expanded={openReasons.has(r.id)}>
                       {LEVEL_ICON[lv]} {t(`level.${lv}` as Key)}
@@ -346,10 +348,10 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
             )}
             {single && !single.isFee && (
               <div class="desc-edit">
-                <label>
-                  {t('v.description')}
-                  <input type="text" value={descText} maxLength={200} onInput={(e) => setDescText(e.currentTarget.value)} />
-                </label>
+                <div>
+                  <div class="label">{t('v.description')}</div>
+                  <ClearableInput value={descText} maxLength={200} ariaLabel={t('v.description')} onValue={setDescText} />
+                </div>
                 {descText.trim() && descText.trim() !== csvDescription(single) && (
                   <label class="switch">
                     <input type="checkbox" checked={asRule} onChange={(e) => setAsRule(e.currentTarget.checked)} />
@@ -431,7 +433,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
           <div class="form">
             <p>
               {t('v.applySimilar', {
-                category: catById.get(similar.categoryId)?.name ?? '',
+                category: categoryLabel(catById, similar.categoryId),
                 n: similar.ids.length,
                 merchant: similar.merchant,
               })}

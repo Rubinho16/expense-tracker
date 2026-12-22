@@ -302,3 +302,34 @@ input[type='search'], input[type='date'] {
 .renamed { font-style: italic; }
 .desc-edit { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .drule .tx-main { gap: 2px; }
+
+/* ---- Campo com botao para apagar ---- */
+.clearable { position: relative; display: flex; flex: 1; min-width: 0; }
+.clearable input[type='text'] { flex: 1; min-width: 0; margin-top: 0; padding-right: 44px; }
+.clear-btn {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border-radius: 50%;
+  border: 0; background: color-mix(in srgb, var(--muted) 22%, transparent); color: var(--text); font-size: .9rem; cursor: pointer;
+}
+
+/* ---- Subcategorias ---- */
+.cat-tree .row.sub { padding-left: 36px; background: color-mix(in srgb, var(--muted) 6%, transparent); }
+.cat-tree .row.sub .dot { width: 30px; height: 30px; font-size: .95rem; }
+.chip.has-subs.open { border-style: solid; box-shadow: 0 0 0 2px color-mix(in srgb, var(--chip-color, var(--primary)) 40%, transparent); }
+.chip-wrap { display: contents; }
+.subchips { margin: -6px 0 12px; padding: 10px 12px 2px; border-left: 3px solid var(--primary); background: color-mix(in srgb, var(--primary) 6%, transparent); border-radius: 0 var(--radius) var(--radius) 0; }
+.subchips .chips { margin: 8px 0; }
+.chip.only-parent { font-style: italic; }
+
+/* ---- Seletor de emoji ---- */
+.emoji-picker { display: flex; flex-direction: column; gap: 6px; }
+.emoji-picker .label { display: flex; align-items: center; gap: 8px; }
+.dot.big { width: 44px; height: 44px; font-size: 1.5rem; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.emoji-btn { height: 44px; border-radius: 10px; border: 2px solid transparent; background: color-mix(in srgb, var(--muted) 10%, transparent); font-size: 1.4rem; cursor: pointer; }
+.emoji-btn.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); }
+.emoji-input { font-size: 1.4rem !important; }
+
+.cat-tree .row { gap: 0; padding-right: 4px; }
+.cat-tree .row .icon-btn { min-width: 34px; padding: 0; font-size: 1rem; }
+.cat-tree .row .grow { padding: 0 6px; }
+.emoji-grid { max-height: 154px; overflow-y: auto; padding: 2px; }

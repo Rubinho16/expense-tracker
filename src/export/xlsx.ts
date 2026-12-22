@@ -5,6 +5,7 @@
 import writeExcelFile from 'write-excel-file/browser';
 import type { Category, Transaction } from '../data/types';
 import { round2 } from '../domain/money';
+import { rootId, treeOrder, topCategories } from '../domain/categories';
 
 export interface XlsxLabels {
   sheetTransactions: string;
@@ -14,6 +15,7 @@ export interface XlsxLabels {
   description: string;
   merchant: string;
   category: string;
+  subcategory: string;
   type: string;
   amount: string;
   currency: string;
@@ -28,6 +30,7 @@ export interface XlsxLabels {
   total: string;
   note: string;
   catName: string;
+  catParent: string;
   catIcon: string;
   catColor: string;
   catOrder: string;
@@ -59,15 +62,22 @@ export interface SummaryTable {
  * Soma em EUR por categoria × mês das transações de um tipo (pelo mês de `date`).
  * Despesas saem como valor positivo gasto (os reembolsos abatem). `sign` = -1 para despesas, 1 para receitas.
  */
-export function summarize(txs: Transaction[], type: 'expense' | 'income', months: string[], categoryOrder: (string | null)[]): SummaryTable {
+export function summarize(
+  txs: Transaction[],
+  type: 'expense' | 'income',
+  months: string[],
+  categoryOrder: (string | null)[],
+  groupOf: (categoryId: string | null) => string | null = (id) => id,
+): SummaryTable {
   const sign = type === 'expense' ? -1 : 1;
   const grid = new Map<string | null, Record<string, number>>();
   for (const t of txs) {
     if (t.type !== type) continue;
     const m = t.date.slice(0, 7);
-    const row = grid.get(t.categoryId) ?? {};
+    const g = groupOf(t.categoryId);
+    const row = grid.get(g) ?? {};
     row[m] = (row[m] ?? 0) + sign * t.amountBase;
-    grid.set(t.categoryId, row);
+    grid.set(g, row);
   }
   const rows = categoryOrder
     .filter((id) => grid.has(id))
@@ -92,18 +102,22 @@ export function monthsOf(txs: Transaction[]): string[] {
 
 export async function buildXlsx(input: { transactions: Transaction[]; categories: Category[]; labels: XlsxLabels }): Promise<Uint8Array> {
   const { transactions, categories, labels: L } = input;
-  const catName = new Map(categories.map((c) => [c.id, c.name]));
-  const nameOf = (id: string | null) => (id ? (catName.get(id) ?? '') : L.noCategory);
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const nameOf = (id: string | null) => (id ? (byId.get(id)?.name ?? '') : L.noCategory);
+  const root = (id: string | null) => rootId(byId, id);
+  /** Subcategoria (vazia se a transação estiver na categoria principal). */
+  const subOf = (id: string | null) => (id && byId.get(id)?.parentId ? (byId.get(id)?.name ?? '') : '');
 
   // Folha 1: Transações (datas e montantes como valores reais; cabeçalho fixo e filtros ativos)
   const sorted = [...transactions].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   const txData: Cell[][] = [
-    [L.date, L.description, L.merchant, L.category, L.type, L.amount, L.currency, L.amountEur, L.rate, L.source].map(head),
+    [L.date, L.description, L.merchant, L.category, L.subcategory, L.type, L.amount, L.currency, L.amountEur, L.rate, L.source].map(head),
     ...sorted.map((t): Cell[] => [
       { value: isoToExcelDate(t.date), format: DATE },
       t.description,
       t.merchant,
-      nameOf(t.categoryId),
+      nameOf(root(t.categoryId)),
+      subOf(t.categoryId),
       L.types[t.type],
       money(t.amount),
       t.currency,
@@ -115,7 +129,7 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
 
   // Folha 2: Resumo
   const months = monthsOf(transactions);
-  const order: (string | null)[] = [...categories.map((c) => c.id), null];
+  const order: (string | null)[] = [...topCategories(categories).map((c) => c.id), null];
   const block = (title: string, table: SummaryTable): Cell[][] => [
     [head(title)],
     [head(L.category), ...table.months.map(head), head(L.total)],
@@ -124,8 +138,8 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
     [null],
   ];
   const summaryData: Cell[][] = [
-    ...block(L.expenses, summarize(transactions, 'expense', months, order)),
-    ...block(L.income, summarize(transactions, 'income', months, order)),
+    ...block(L.expenses, summarize(transactions, 'expense', months, order, root)),
+    ...block(L.income, summarize(transactions, 'income', months, order, root)),
     [L.note],
   ];
 
@@ -133,8 +147,8 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
   const counts = new Map<string | null, number>();
   for (const t of transactions) counts.set(t.categoryId, (counts.get(t.categoryId) ?? 0) + 1);
   const catData: Cell[][] = [
-    [L.catName, L.catIcon, L.catColor, L.catOrder, L.catCount].map(head),
-    ...[...categories].sort((a, b) => a.order - b.order).map((c): Cell[] => [c.name, c.icon, c.color, c.order + 1, counts.get(c.id) ?? 0]),
+    [L.catName, L.catParent, L.catIcon, L.catColor, L.catOrder, L.catCount].map(head),
+    ...treeOrder(categories).map((c): Cell[] => [c.name, c.parentId ? nameOf(c.parentId) : '', c.icon, c.color, c.order + 1, counts.get(c.id) ?? 0]),
   ];
 
   const widths = (...w: number[]) => w.map((width) => ({ width }));
@@ -144,12 +158,12 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
     {
       sheet: L.sheetTransactions,
       data: txData as never,
-      columns: widths(12, 34, 24, 18, 14, 14, 9, 14, 10, 10),
+      columns: widths(12, 34, 24, 18, 18, 14, 14, 9, 14, 10, 10),
       stickyRowsCount: 1,
-      autoFilter: filterRange(txData, 10),
+      autoFilter: filterRange(txData, 11),
     },
     { sheet: L.sheetSummary, data: summaryData as never, columns: widths(24, ...months.map(() => 13), 14), stickyRowsCount: 0 },
-    { sheet: L.sheetCategories, data: catData as never, columns: widths(24, 8, 10, 8, 13), stickyRowsCount: 1, autoFilter: filterRange(catData, 5) },
+    { sheet: L.sheetCategories, data: catData as never, columns: widths(24, 22, 8, 10, 8, 13), stickyRowsCount: 1, autoFilter: filterRange(catData, 6) },
   ] as never);
   return new Uint8Array(await file.toArrayBuffer());
 }

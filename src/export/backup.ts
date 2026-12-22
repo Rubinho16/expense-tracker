@@ -117,7 +117,21 @@ const MIGRATIONS: Record<number, (d: RawBackup) => RawBackup> = {
   1: (d) => d,
   // v2 -> v3: nova tabela de regras de descrição.
   2: (d) => ({ ...d, descriptionRules: Array.isArray(d.descriptionRules) ? d.descriptionRules : [] }),
+  // v3 -> v4: subcategorias. As categorias antigas passam a principais.
+  3: (d) => ({
+    ...d,
+    categories: Array.isArray(d.categories) ? (d.categories as RawBackup[]).map((c) => ({ ...c, parentId: c.parentId ?? null })) : d.categories,
+  }),
 };
+
+/** Garante um só nível: uma subcategoria tem de apontar para uma principal que exista; senão passa a principal. */
+function normalizeTree(cats: Category[]): Category[] {
+  const byId = new Map(cats.map((c) => [c.id, c]));
+  return cats.map((c) => {
+    const p = c.parentId ? byId.get(c.parentId) : undefined;
+    return { ...c, parentId: p && !p.parentId && p.id !== c.id ? p.id : null };
+  });
+}
 
 export function migrateBackup(data: RawBackup, from: number, to: number = SCHEMA_VERSION): RawBackup {
   let cur = data;
@@ -143,9 +157,10 @@ function validateData(raw: unknown): BackupData {
   needIds('batches', 'id');
   needIds('fxRates', 'date');
   if (!arr('transactions').every((t) => typeof t.date === 'string' && typeof t.amount === 'number' && typeof t.currency === 'string')) throw new BackupError('BAD_DATA');
-  if (!arr('categories').every((c) => typeof c.name === 'string')) throw new BackupError('BAD_DATA');
+  if (!arr('categories').every((c) => typeof c.name === 'string' && (c.parentId === undefined || c.parentId === null || typeof c.parentId === 'string'))) throw new BackupError('BAD_DATA');
   if (raw.settings !== null && raw.settings !== undefined && !isObj(raw.settings)) throw new BackupError('BAD_DATA');
-  return { ...(raw as unknown as BackupData), settings: (raw.settings as Settings | null | undefined) ?? null };
+  const data = raw as unknown as BackupData;
+  return { ...data, categories: normalizeTree(data.categories.map((c) => ({ ...c, parentId: c.parentId ?? null }))), settings: (raw.settings as Settings | null | undefined) ?? null };
 }
 
 /** Valida e lê um ZIP de backup. Nunca altera a base de dados. */
@@ -236,32 +251,44 @@ export async function restoreBackup(data: BackupData, mode: RestoreMode): Promis
     }
 
     // ── juntar ──
-    // Categorias
+    // Categorias: iguais pelo id, ou pelo nome entre irmãs (sem distinguir maiúsculas). Principais primeiro.
     const cats = await db.categories.toArray();
     const catById = new Map(cats.map((c) => [c.id, c]));
-    const catByName = new Map(cats.map((c) => [c.name.trim().toLocaleLowerCase(), c]));
+    const keyOf = (parentId: string | null, name: string) => `${parentId ?? ''}|${name.trim().toLocaleLowerCase()}`;
+    const catByKey = new Map(cats.map((c) => [keyOf(c.parentId ?? null, c.name), c]));
     const remap = new Map<string, string>();
-    let nextOrder = cats.reduce((m, c) => Math.max(m, c.order), -1) + 1;
-    for (const c of [...data.categories].sort((a, b) => a.order - b.order)) {
+    const orderFor = (parentId: string | null) =>
+      [...catById.values()].filter((c) => (c.parentId ?? null) === parentId).reduce((m, c) => Math.max(m, c.order), -1) + 1;
+    const incoming = [...data.categories].sort((x, y) => (x.parentId ? 1 : 0) - (y.parentId ? 1 : 0) || x.order - y.order);
+    for (const c0 of incoming) {
+      const wanted = c0.parentId ? (remap.get(c0.parentId) ?? c0.parentId) : null;
+      const parent = wanted ? catById.get(wanted) : undefined;
+      const parentId = parent && !parent.parentId ? parent.id : null;
+      const c = { ...c0, parentId };
       const byId = catById.get(c.id);
       if (byId) {
-        const clash = catByName.get(c.name.trim().toLocaleLowerCase());
+        // A estrutura (principal e ordem) é a deste dispositivo; o resto prevalece se o backup for mais recente.
+        const clash = catByKey.get(keyOf(byId.parentId ?? null, c.name));
         if (newer(c.updatedAt, byId.updatedAt) && (!clash || clash.id === c.id)) {
-          await db.categories.put({ ...c, order: byId.order });
+          const upd = { ...c, parentId: byId.parentId ?? null, order: byId.order };
+          await db.categories.put(upd);
+          catByKey.delete(keyOf(byId.parentId ?? null, byId.name));
+          catById.set(upd.id, upd);
+          catByKey.set(keyOf(upd.parentId, upd.name), upd);
           res.categories.updated++;
         } else res.categories.ignored++;
         continue;
       }
-      const sameName = catByName.get(c.name.trim().toLocaleLowerCase());
-      if (sameName) {
-        remap.set(c.id, sameName.id);
+      const same = catByKey.get(keyOf(parentId, c.name));
+      if (same) {
+        remap.set(c.id, same.id);
         res.categories.ignored++;
         continue;
       }
-      const added = { ...c, order: nextOrder++ };
+      const added = { ...c, order: orderFor(parentId) };
       await db.categories.add(added);
       catById.set(added.id, added);
-      catByName.set(added.name.trim().toLocaleLowerCase(), added);
+      catByKey.set(keyOf(parentId, added.name), added);
       res.categories.added++;
     }
     const cat = (id: string | null) => (id ? (remap.get(id) ?? id) : null);

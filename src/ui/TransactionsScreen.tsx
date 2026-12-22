@@ -8,6 +8,7 @@ import {
 import { learnFromEdits } from '../import/accept';
 import { todayIso, addDays, now } from '../domain/clock';
 import { backupReminder } from '../export/reminder';
+import { categoryLabel, treeOrder, withDescendants } from '../domain/categories';
 import { formatDay, formatMoney } from '../domain/money';
 import { bumpData, navigate, showToast, useApp } from './store';
 import { Sheet } from './Sheet';
@@ -26,8 +27,8 @@ function dayLabel(iso: string): string {
   return label.charAt(0).toLocaleUpperCase() + label.slice(1);
 }
 
-function matches(tx: Transaction, cat: Category | undefined, q: string): boolean {
-  const hay = [tx.description, tx.merchant ?? '', cat?.name ?? '', String(Math.abs(tx.amount)), tx.date].join(' ').toLocaleLowerCase();
+function matches(tx: Transaction, label: string, q: string): boolean {
+  const hay = [tx.description, tx.originalDescription ?? '', tx.merchant ?? '', label, String(Math.abs(tx.amount)), tx.date].join(' ').toLocaleLowerCase();
   return q
     .toLocaleLowerCase()
     .split(/\s+/)
@@ -35,10 +36,10 @@ function matches(tx: Transaction, cat: Category | undefined, q: string): boolean
     .every((w) => hay.includes(w));
 }
 
-function Row(props: { tx: Transaction; cat?: Category; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {
+function Row(props: { tx: Transaction; cat?: Category; label: string; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {
   const { tx, cat, selecting, checked } = props;
   const lang = getLanguage();
-  const title = tx.description || cat?.name || t('common.noCategory');
+  const title = tx.description || props.label || t('common.noCategory');
   return (
     <li data-txid={tx.id}>
       <button
@@ -55,7 +56,7 @@ function Row(props: { tx: Transaction; cat?: Category; selecting: boolean; check
         <span class="dot" style={{ background: cat?.color ?? '#94a3b8' }}>{cat?.icon ?? '•'}</span>
         <span class="tx-main">
           <span class="tx-title">{title}</span>
-          {tx.description && <span class="muted small-text">{cat?.name ?? t('common.noCategory')}</span>}
+          {tx.description && <span class="muted small-text">{props.label || t('common.noCategory')}</span>}
         </span>
         <span class="tx-amount">
           <span class={tx.amount > 0 ? 'pos' : ''}>{formatMoney(tx.amount, tx.currency, lang)}</span>
@@ -103,16 +104,18 @@ export function TransactionsScreen() {
   const showUncat = onlyUncat && uncatCount > 0;
   // Se a categoria filtrada foi apagada entretanto, o filtro deixa de se aplicar.
   const activeCat = catFilter === NO_CATEGORY || catById.has(catFilter) ? catFilter : '';
+  // Filtrar por uma categoria principal inclui as subcategorias.
+  const activeIds = useMemo(() => new Set(activeCat && activeCat !== NO_CATEGORY ? withDescendants(categories, activeCat) : []), [categories, activeCat]);
 
   const filtered = useMemo(
     () =>
       (all ?? []).filter(
         (tx) =>
           (!showUncat || (!tx.categoryId && tx.type !== 'transfer')) &&
-          (!activeCat || (activeCat === NO_CATEGORY ? !tx.categoryId : tx.categoryId === activeCat)) &&
-          (!query.trim() || matches(tx, tx.categoryId ? catById.get(tx.categoryId) : undefined, query)),
+          (!activeCat || (activeCat === NO_CATEGORY ? !tx.categoryId : activeIds.has(tx.categoryId ?? ''))) &&
+          (!query.trim() || matches(tx, categoryLabel(catById, tx.categoryId), query)),
       ),
-    [all, query, catById, showUncat, activeCat],
+    [all, query, catById, showUncat, activeCat, activeIds],
   );
   const reminder = useMemo(() => backupReminder(settings, all ?? [], now()), [settings, all]);
   const shown = filtered.slice(0, limit);
@@ -270,8 +273,8 @@ export function TransactionsScreen() {
           >
             <option value="">{t('tx.allCategories')}</option>
             <option value={NO_CATEGORY}>{t('common.noCategory')}</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
+            {treeOrder(categories).map((c) => (
+              <option key={c.id} value={c.id}>{c.parentId ? '\u00a0\u00a0\u00a0↳ ' : ''}{c.icon} {c.name}</option>
             ))}
           </select>
         </div>
@@ -298,6 +301,7 @@ export function TransactionsScreen() {
                 key={tx.id}
                 tx={tx}
                 cat={tx.categoryId ? catById.get(tx.categoryId) : undefined}
+                label={categoryLabel(catById, tx.categoryId)}
                 selecting={selecting}
                 checked={selected.has(tx.id)}
                 onToggle={() => toggle(tx.id)}

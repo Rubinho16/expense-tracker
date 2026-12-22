@@ -42,6 +42,18 @@ export class AppDB extends Dexie {
 
     // Versão 3: regras manuais de substituição da descrição (importação de CSV).
     this.version(3).stores({ descriptionRules: 'id, &matchKey' });
+
+    // Versão 4: subcategorias (Category.parentId). As categorias existentes passam a principais.
+    this.version(4)
+      .stores({})
+      .upgrade((tx) =>
+        tx
+          .table('categories')
+          .toCollection()
+          .modify((c: { parentId?: string | null }) => {
+            if (c.parentId === undefined) c.parentId = null;
+          }),
+      );
   }
 }
 

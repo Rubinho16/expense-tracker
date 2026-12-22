@@ -14,11 +14,11 @@ import { backupFileName, canShareFiles, shareOrDownload, xlsxFileName } from '..
 
 const L: XlsxLabels = {
   sheetTransactions: 'Transações', sheetSummary: 'Resumo', sheetCategories: 'Categorias',
-  date: 'Data', description: 'Descrição', merchant: 'Comerciante', category: 'Categoria', type: 'Tipo', amount: 'Montante',
+  date: 'Data', description: 'Descrição', merchant: 'Comerciante', category: 'Categoria', subcategory: 'Subcategoria', type: 'Tipo', amount: 'Montante',
   currency: 'Moeda', amountEur: 'Montante EUR', rate: 'Taxa', source: 'Origem',
   types: { expense: 'Despesa', income: 'Receita', transfer: 'Transferência' }, sources: { manual: 'Manual', csv: 'CSV' },
   noCategory: 'Sem categoria', expenses: 'Despesas (EUR)', income: 'Receitas (EUR)', total: 'Total', note: 'nota',
-  catName: 'Nome', catIcon: 'Ícone', catColor: 'Cor', catOrder: 'Ordem', catCount: 'Transações',
+  catName: 'Nome', catParent: 'Categoria principal', catIcon: 'Ícone', catColor: 'Cor', catOrder: 'Ordem', catCount: 'Transações',
 };
 
 let n = 0;
@@ -59,18 +59,18 @@ describe('Excel (XLSX)', () => {
     expect(sheets.map((s: { sheet: string }) => s.sheet)).toEqual(['Transações', 'Resumo', 'Categorias']);
 
     const rows = (sheets[0] as { data: unknown[][] }).data;
-    expect(rows[0]).toEqual(['Data', 'Descrição', 'Comerciante', 'Categoria', 'Tipo', 'Montante', 'Moeda', 'Montante EUR', 'Taxa', 'Origem']);
+    expect(rows[0]).toEqual(['Data', 'Descrição', 'Comerciante', 'Categoria', 'Subcategoria', 'Tipo', 'Montante', 'Moeda', 'Montante EUR', 'Taxa', 'Origem']);
     expect(rows.length).toBe(1 + data.transactions.length);
     const first = rows[1];
     expect(first[0]).toBeInstanceOf(Date);
     expect((first[0] as Date).toISOString().slice(0, 10)).toBe('2026-10-31'); // sem deslocação por fuso horário
-    expect(typeof first[5]).toBe('number');
-    expect(first[5]).toBe(-30.52);
+    expect(typeof first[6]).toBe('number');
+    expect(first[6]).toBe(-30.52);
     expect(first[3]).toBe('Supermercado');
-    expect(first[4]).toBe('Despesa');
-    const hufRow = rows.find((r) => r[6] === 'HUF')!;
-    expect(hufRow.slice(5, 9)).toEqual([-8450, 'HUF', -21.67, 390]);
-    expect(rows.every((r, i) => i === 0 || typeof r[7] === 'number')).toBe(true);
+    expect(first[5]).toBe('Despesa');
+    const hufRow = rows.find((r) => r[7] === 'HUF')!;
+    expect(hufRow.slice(6, 10)).toEqual([-8450, 'HUF', -21.67, 390]);
+    expect(rows.every((r, i) => i === 0 || typeof r[8] === 'number')).toBe(true);
 
     const files = unzipSync(bytes);
     const sheet1 = strFromU8(files['xl/worksheets/sheet1.xml']);
