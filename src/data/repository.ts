@@ -11,6 +11,7 @@ import {
   type CategoryRule,
   type DescriptionRule,
   type FxRate,
+  type ImportBatch,
   type ImportDraft,
   type ImportProfile,
   type ISODate,
@@ -307,6 +308,39 @@ export async function listImportedDescriptions(): Promise<string[]> {
   const set = new Set<string>();
   await db.transactions.where('source').equals('csv').each((t) => set.add(t.originalDescription ?? t.description));
   return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+/* ───────────── Histórico de importações ───────────── */
+
+/** Importações, da mais recente para a mais antiga, com quantas transações ainda existem de cada uma. */
+export async function listBatchesWithCounts(): Promise<{ batch: ImportBatch; count: number }[]> {
+  const batches = await db.batches.toArray();
+  const counts = new Map<string, number>();
+  await db.transactions.each((t) => {
+    if (t.importBatchId) counts.set(t.importBatchId, (counts.get(t.importBatchId) ?? 0) + 1);
+  });
+  return batches.sort((a, b) => b.importedAt.localeCompare(a.importedAt)).map((batch) => ({ batch, count: counts.get(batch.id) ?? 0 }));
+}
+
+/**
+ * Apaga as transações de uma importação e o registo da importação (atómico). As regras aprendidas mantêm-se.
+ * Devolve o que foi apagado, para o "Desfazer". Depois disto, o mesmo ficheiro pode voltar a ser importado.
+ */
+export async function deleteBatch(batchId: string): Promise<{ transactions: Transaction[]; batch: ImportBatch | undefined }> {
+  return db.transaction('rw', [db.transactions, db.batches], async () => {
+    const transactions = await db.transactions.where('importBatchId').equals(batchId).toArray();
+    const batch = await db.batches.get(batchId);
+    await db.transactions.bulkDelete(transactions.map((t) => t.id));
+    await db.batches.delete(batchId);
+    return { transactions, batch };
+  });
+}
+
+export async function restoreBatch(data: { transactions: Transaction[]; batch: ImportBatch | undefined }): Promise<void> {
+  await db.transaction('rw', [db.transactions, db.batches], async () => {
+    await db.transactions.bulkPut(data.transactions);
+    if (data.batch) await db.batches.put(data.batch);
+  });
 }
 
 /* ───────────── Importação de CSV ───────────── */

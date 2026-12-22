@@ -340,3 +340,7 @@ input[type='search'], input[type='date'] {
 .missing-cats p { margin: 0 0 6px; }
 .missing-cats ul { margin: 0 0 10px; padding-left: 1.2rem; }
 .more-btn { width: 100%; margin-top: 10px; }
+
+.kind-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; color: var(--text) !important; }
+.kind-row select { width: auto; min-width: 150px; margin-top: 0; }
+.batch-row { gap: 8px; padding: 10px 12px; }

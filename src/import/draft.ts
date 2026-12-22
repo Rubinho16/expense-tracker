@@ -99,6 +99,9 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
         c = { ...c, categoryId: null, confidence: 0.2, level: 'low', reason: { key: 'reason.fileMissing', params: { name: r.missing.sub ? `${r.missing.name} › ${r.missing.sub}` : r.missing.name } } };
       }
     }
+    // Tipo do ficheiro que a app não conhece: fica por decidir (não é validada até o utilizador escolher).
+    const unknownType = o.isFee ? null : (p.typeUnknown ?? null);
+    if (unknownType) c = { ...c, confidence: 0.2, level: 'low', reason: { key: 'reason.unknownFileType', params: { type: unknownType } } };
     const quote = await getQuote(p.currency, p.date, today);
     const origin: DraftRow['origin'] = existing.has(o.hash) ? 'duplicate' : p.state && ignoreStates.has(p.state) ? 'ignored' : 'ok';
     return {
@@ -129,6 +132,7 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
       level: c.level,
       reason: c.reason,
       hash: o.hash,
+      ...(unknownType ? { typeRawUnknown: unknownType } : {}),
       possibleManualDuplicateId: origin === 'ok' && !o.isFee ? possibleDuplicate({ amount: o.amount, currency: p.currency, date: p.date }, dupIndex) : null,
       ...(fileCategory ? { fileCategory } : {}),
     };

@@ -7,7 +7,7 @@ import { COLORS } from './categoryDefaults';
 import { formatMoney } from '../domain/money';
 import { closeDraft, commitRows, isValidatable } from '../import/accept';
 import {
-  csvDescription, effectiveLevel, filterRows, missingCategories, needsCategory, renameRows, resolveFileCategories, sameDescriptionRows, setCategory,
+  applyTypeMapping, csvDescription, effectiveLevel, filterRows, guessKind, missingCategories, unknownTypes, type FileKind, needsCategory, renameRows, resolveFileCategories, sameDescriptionRows, setCategory,
   setIncluded, setType, similarRows, stats,
   type Filter,
 } from '../import/draftOps';
@@ -86,6 +86,9 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const byId = useMemo(() => new Map(draft.rows.map((r) => [r.id, r])), [draft]);
   const validatable = useMemo(() => draft.rows.filter(isValidatable), [draft]);
   const missing = useMemo(() => missingCategories(draft), [draft]);
+  const unknown = useMemo(() => unknownTypes(draft), [draft]);
+  const [kinds, setKinds] = useState<Record<string, FileKind>>({});
+  const kindOf = (v: string) => kinds[v] ?? guessKind(v);
   const shownRows = rows.slice(0, limit);
   useEffect(() => setLimit(PAGE), [filter]);
 
@@ -264,6 +267,30 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
         </p>
       ))}
 
+      {unknown.length > 0 && (
+        <section class="card missing-cats unknown-types" role="status">
+          <p><strong>{t('v.unknownTypesTitle')}</strong></p>
+          <p class="muted small-text">{t('v.unknownTypesHint')}</p>
+          {unknown.map((u) => (
+            <label key={u.value} class="kind-row">
+              <span>{t('v.unknownTypeLine', { value: u.value, n: u.count })}</span>
+              <select value={kindOf(u.value)} onChange={(e) => setKinds({ ...kinds, [u.value]: e.currentTarget.value as FileKind })}>
+                <option value="expense">{t('type.expense')}</option>
+                <option value="income">{t('type.income')}</option>
+                <option value="transfer">{t('type.transfer')}</option>
+                <option value="refund">{t('type.refund')}</option>
+              </select>
+            </label>
+          ))}
+          <button
+            class="btn primary small"
+            onClick={() => setDraft(applyTypeMapping(draft, Object.fromEntries(unknown.map((u) => [u.value, kindOf(u.value)])), categories))}
+          >
+            {t('v.applyTypes')}
+          </button>
+        </section>
+      )}
+
       {missing.length > 0 && (
         <section class="card missing-cats" role="status">
           <p>{missing.length === 1 ? t('v.missingCatsOne') : t('v.missingCatsMany', { n: missing.length })}</p>
@@ -336,7 +363,9 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                   </span>
                   <span class="v-amount">{money(r)}</span>
                   <span class="v-pills">
-                    <button class="pill" onClick={() => openEditor([r.id])} aria-label={t('v.type')}>{t(`type.${r.type}` as Key)}</button>
+                    <button class={'pill' + (r.typeRawUnknown ? ' missing' : '')} onClick={() => openEditor([r.id])} aria-label={t('v.type')}>
+                      {r.typeRawUnknown ? t('v.typeUnknown', { value: r.typeRawUnknown }) : t(`type.${r.type}` as Key)}
+                    </button>
                     <button class={'pill cat' + (needsCategory(r) ? ' missing' : '')} onClick={() => openEditor([r.id])} aria-label={t('v.category')}>
                       {cat
                         ? `${cat.icon} ${categoryLabel(catById, cat.id)}`

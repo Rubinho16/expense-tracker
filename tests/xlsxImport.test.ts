@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import writeExcelFile from 'write-excel-file/node';
 import { resetDbForTests } from '../src/data/db';
-import { addTransaction, createCategory, listCategories, listRules, listTransactions } from '../src/data/repository';
+import { addTransaction, createCategory, deleteBatch, listBatchesWithCounts, listCategories, listRules, listTransactions, restoreBatch } from '../src/data/repository';
 import type { DraftRow } from '../src/data/types';
 import { resolveCategoryName } from '../src/domain/categories';
 import { setClock } from '../src/domain/clock';
@@ -10,7 +10,7 @@ import { buildTemplateXlsx } from '../src/export/template';
 import { commitRows } from '../src/import/accept';
 import { appTypeOf, parseRows, findProfile } from '../src/import/csv';
 import { buildDraft } from '../src/import/draft';
-import { filterRows, missingCategories, resolveFileCategories, setCategory, stats } from '../src/import/draftOps';
+import { applyTypeMapping, filterRows, guessKind, missingCategories, needsCategory, resolveFileCategories, setCategory, setType, stats, unknownTypes } from '../src/import/draftOps';
 import { excelAmount, excelDate, isXlsx, readXlsxTable } from '../src/import/xlsxImport';
 
 const reason = (r: DraftRow) => r.reason.key;
@@ -58,7 +58,9 @@ describe('células do Excel', () => {
     expect(['Receita', 'Income', 'Crédito'].map(appTypeOf)).toEqual(['income', 'income', 'income']);
     expect(['Transferência', 'transfer'].map(appTypeOf)).toEqual(['transfer', 'transfer']);
     expect(['Reembolso', 'Refund'].map(appTypeOf)).toEqual(['refund', 'refund']);
-    expect([appTypeOf(''), appTypeOf('xyz')]).toEqual([null, null]);
+    expect(['outcome', 'Outgoing', 'spending', 'Purchase'].map(appTypeOf)).toEqual(['expense', 'expense', 'expense', 'expense']);
+    expect(['Deposit', 'salary'].map(appTypeOf)).toEqual(['income', 'income']);
+    expect([appTypeOf(''), appTypeOf('xyz'), appTypeOf('investment')]).toEqual([null, null, null]);
   });
 });
 
@@ -213,5 +215,82 @@ describe('importar um Excel (do modelo) até à lista de transações', () => {
 
   it('o perfil Revolut continua a só comparar com transações manuais', () => {
     expect(findProfile(['Type', 'Product', 'Started Date', 'Completed Date', 'Description', 'Amount', 'Fee', 'Currency', 'State', 'Balance'], [])?.id).toBe('revolut');
+  });
+});
+
+describe('tipos do ficheiro que a app não conhece (income / outcome / investment)', () => {
+  const rows = [
+    HEADER,
+    [d('2026-11-01'), 'Salário', 1500, 'EUR', null, null, 'income'],
+    [d('2026-11-02'), 'Mercadona', 30, 'EUR', 'Supermercado', null, 'outcome'],
+    [d('2026-11-03'), 'ETF mensal', 200, 'EUR', 'Investimentos', null, 'investment'],
+    [d('2026-11-04'), 'Ações', 50, 'EUR', 'Investimentos', null, 'Investment'],
+  ];
+  const build = async () => {
+    await createCategory({ name: 'Supermercado' });
+    await createCategory({ name: 'Investimentos' });
+    const x = await readXlsxTable(await xlsx(rows), 'h.xlsx');
+    if (!x.ok) throw new Error();
+    return buildDraft({ fileName: 'h.xlsx', table: x.table, profile: x.profile, language: 'pt-PT' });
+  };
+
+  it('outcome é despesa (fica negativa); investment fica por decidir e bloqueia a validação', async () => {
+    const dft = await build();
+    const by = (desc: string) => dft.rows.find((r) => r.description === desc)!;
+    expect(by('Salário')).toMatchObject({ type: 'income', amount: 1500 });
+    expect(by('Mercadona')).toMatchObject({ type: 'expense', amount: -30, level: 'high' });
+    expect(by('ETF mensal')).toMatchObject({ typeRawUnknown: 'investment', amount: 200, level: 'low' });
+    expect(needsCategory(by('ETF mensal'))).toBe(true);
+    expect(unknownTypes(dft)).toEqual([{ value: 'investment', count: 2 }]); // sem distinguir maiúsculas
+    expect(guessKind('investment')).toBe('transfer');
+    expect(guessKind('xpto')).toBe('expense');
+  });
+
+  it('escolher "Transferência" ou "Despesa" para investment acerta o tipo, o sinal e a validação', async () => {
+    const dft = await build();
+    const asTransfer = applyTypeMapping(dft, { investment: 'transfer' }, await listCategories());
+    const etf = asTransfer.rows.find((r) => r.description === 'ETF mensal')!;
+    expect(etf).toMatchObject({ type: 'transfer', amount: 200, categoryId: null, level: 'high' });
+    expect(etf.typeRawUnknown).toBeUndefined();
+    expect(unknownTypes(asTransfer)).toEqual([]);
+
+    const asExpense = applyTypeMapping(dft, { INVESTMENT: 'expense' }, await listCategories());
+    const etf2 = asExpense.rows.find((r) => r.description === 'ETF mensal')!;
+    const inv = (await listCategories()).find((c) => c.name === 'Investimentos')!;
+    expect(etf2).toMatchObject({ type: 'expense', amount: -200, amountBase: -200, categoryId: inv.id, level: 'high' });
+    expect(needsCategory(etf2)).toBe(false);
+
+    // mudar o tipo numa linha (painel da linha) faz o mesmo
+    const one = setType(dft, [dft.rows.find((r) => r.description === 'Ações')!.id], 'expense');
+    expect(one.rows.find((r) => r.description === 'Ações')).toMatchObject({ type: 'expense', amount: -50 });
+  });
+});
+
+describe('histórico de importações', () => {
+  it('apagar as transações de uma importação e desfazer', async () => {
+    await createCategory({ name: 'Supermercado' });
+    const x = await readXlsxTable(await xlsx([HEADER, [d('2026-10-31'), 'Mercadona', -3, 'EUR', 'Supermercado', null, null], [d('2026-11-01'), 'Lidl', -4, 'EUR', 'Supermercado', null, null]]), 'a.xlsx');
+    if (!x.ok) throw new Error();
+    const dft = await buildDraft({ fileName: 'a.xlsx', table: x.table, profile: x.profile, language: 'pt-PT' });
+    await commitRows(dft, dft.rows.map((r) => r.id), reason);
+    await addTransaction({
+      date: '2026-11-05', amount: -1, currency: 'EUR', amountBase: -1, fxRate: 1, fxRateDate: '2026-11-05', fxPending: false, type: 'expense',
+      categoryId: null, description: 'manual', merchant: null, source: 'manual', importBatchId: null, importHash: null, classification: null,
+    });
+    const [item] = await listBatchesWithCounts();
+    expect(item).toMatchObject({ count: 2, batch: { fileName: 'a.xlsx' } });
+
+    const removed = await deleteBatch(item.batch.id);
+    expect(removed.transactions.length).toBe(2);
+    expect((await listTransactions()).map((t) => t.description)).toEqual(['manual']);
+    expect(await listBatchesWithCounts()).toEqual([]);
+
+    // depois de apagar, o mesmo ficheiro volta a poder ser importado (não é duplicado)
+    const again = await buildDraft({ fileName: 'a.xlsx', table: x.table, profile: x.profile, language: 'pt-PT' });
+    expect(again.rows.every((r) => r.origin === 'ok')).toBe(true);
+
+    await restoreBatch(removed);
+    expect((await listTransactions()).length).toBe(3);
+    expect((await listBatchesWithCounts())[0].count).toBe(2);
   });
 });

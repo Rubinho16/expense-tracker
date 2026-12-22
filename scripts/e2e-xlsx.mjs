@@ -142,6 +142,63 @@ await page.click('.sheet button:has-text("Concluir")');
 await page.waitForSelector('.tx-row');
 ok((await page.locator('.tx-row').count()) === 150 && (await page.isVisible('button:has-text("Mostrar mais")')), 'a lista mostra as primeiras 150 e "Mostrar mais"');
 
+// 6. O caso real: Tipo com income / outcome / investment e montantes todos positivos
+const typed = await writeXlsx(
+  [
+    ['Date', 'Description', 'Amount', 'Category', 'Type'],
+    [D('2026-12-01'), 'Salary', 1500, null, 'income'],
+    [D('2026-12-02'), 'Continente', 42.1, 'Supermercado', 'outcome'],
+    [D('2026-12-03'), 'Uber', 8, 'Supermercado', 'outcome'],
+    [D('2026-12-04'), 'ETF', 300, null, 'investment'],
+    [D('2026-12-05'), 'Bitcoin', 50, null, 'Investment'],
+  ],
+  'typed.xlsx',
+);
+await goto('/import');
+await page.setInputFiles('input[type=file]', typed);
+await page.waitForSelector('.counters');
+ok((await page.locator('.vrow:has-text("Continente")').innerText()).includes('-42,10'), 'outcome → despesa negativa (-42,10)');
+ok((await page.locator('.vrow:has-text("Salary")').innerText()).includes('Receita'), 'income → receita');
+const ut = await page.innerText('.unknown-types');
+ok(ut.includes('"investment" · 2 linhas'), 'pergunta o que significa "investment" (2 linhas)');
+ok((await page.locator('.unknown-types select').inputValue()) === 'transfer', 'sugere Transferência para investment');
+ok((await page.locator('.vrow:has-text("ETF") .pill.missing').first().innerText()).includes('? investment'), 'a linha mostra "? investment"');
+ok(!(await page.locator('.vrow:has-text("ETF") .pill.validate').isEnabled()), 'não se pode validar antes de decidir');
+await page.click('.unknown-types button:has-text("Aplicar")');
+ok(!(await page.isVisible('.unknown-types')), 'depois de aplicar, a pergunta desaparece');
+ok((await page.locator('.vrow:has-text("ETF")').innerText()).includes('Transferência'), 'ETF ficou como Transferência');
+// o salário ainda precisa de categoria: classificar como Casa
+await page.locator('.vrow:has-text("Salary") .pill.cat').click();
+await page.click('.sheet .chips button.chip:has-text("Casa")');
+await page.click('.sheet .subchips button.chip:has-text("Só Casa")');
+await page.click('.vfooter .btn.primary:has-text("Validar todas as classificadas (5)")');
+await page.waitForSelector('.sheet:has-text("Importação concluída")');
+await page.click('.sheet button:has-text("Concluir")');
+await page.waitForSelector('.tx-row');
+
+// 7. Histórico de importações: apagar esta importação e desfazer
+await goto('/batches');
+await page.waitForSelector('h1:has-text("Histórico de importações")');
+const first = page.locator('.batch-row').first();
+ok((await first.innerText()).includes('typed.xlsx') && (await first.innerText()).includes('5 transações'), 'a última importação aparece no topo com 5 transações');
+await first.locator('button:has-text("Apagar")').click();
+await page.waitForSelector('.sheet:has-text("Apagar esta importação?")');
+await page.click('.sheet button:has-text("Apagar as 5 transações")');
+await page.waitForSelector('.toast:has-text("5 transações apagadas")');
+await page.waitForFunction(() => !document.querySelector('.batch-row')?.textContent?.includes('typed.xlsx'), null, { timeout: 5000 }).catch(() => {});
+ok((await page.locator('.batch-row').first().innerText()).includes('grande.xlsx'), 'a importação desapareceu da lista');
+await page.click('.toast button:has-text("Desfazer")');
+await page.waitForFunction(() => document.querySelector('.batch-row')?.textContent?.includes('typed.xlsx'));
+ok(true, 'Desfazer repõe a importação');
+// e apagar de vez, para voltar a importar o mesmo ficheiro sem duplicados
+await page.locator('.batch-row').first().locator('button:has-text("Apagar")').click();
+await page.click('.sheet button:has-text("Apagar as 5 transações")');
+await page.waitForSelector('.toast:has-text("5 transações apagadas")');
+await goto('/import');
+await page.setInputFiles('input[type=file]', typed);
+await page.waitForSelector('.counters');
+ok((await page.innerText('.counters')).includes('0 duplicadas'), 'depois de apagar, o ficheiro volta a entrar sem duplicados');
+
 await browser.close();
 if (problems.length) {
   console.log('\nPROBLEMAS:\n' + problems.join('\n'));

@@ -65,11 +65,11 @@ export function findProfile(headers: string[], saved: ImportProfile[]): ImportPr
 export function appTypeOf(raw: string): TxType | 'refund' | null {
   const k = noAccents(raw).trim().toLowerCase();
   if (!k) return null;
-  if (/^(despesa|gasto|expense|debito|debit|saida|pagamento|payment)/.test(k)) return 'expense';
-  if (/^(reembolso|devolucao|refund)/.test(k)) return 'refund';
-  if (/^(receita|rendimento|income|credito|credit|entrada)/.test(k)) return 'income';
-  if (/^(transferencia|transfer|movimento interno)/.test(k)) return 'transfer';
-  return null;
+  if (/^(despesa|gasto|expense|outcome|outgo|outflow|spend|cost|debito|debit|saida|pagamento|payment|compra|purchase|levantamento|withdraw)/.test(k)) return 'expense';
+  if (/^(reembolso|devolucao|refund|cashback)/.test(k)) return 'refund';
+  if (/^(receita|rendimento|income|inflow|incoming|earning|revenue|salario|salary|credito|credit|entrada|deposit|deposito)/.test(k)) return 'income';
+  if (/^(transferencia|transfer|movimento interno|internal)/.test(k)) return 'transfer';
+  return null; // desconhecido: a janela de validação pergunta o que significa
 }
 
 /* ───────────── Leitura genérica ───────────── */
@@ -170,6 +170,8 @@ export interface ParsedRow {
   subcategoryName?: string | null;
   /** Tipo indicado no ficheiro (modo 'app'). */
   typeExplicit?: TxType | null;
+  /** Valor da coluna Tipo que a app não conhece (modo 'app'). */
+  typeUnknown?: string | null;
 }
 
 export function parseNumber(raw: string, decimalSep: '.' | ','): number | null {
@@ -228,8 +230,10 @@ export function parseRows(table: RawTable, profile: ImportProfile): ParseResult 
     const done = iCompleted >= 0 && cell(iCompleted) ? parseDateTime(cell(iCompleted), profile.dateFormat) : null;
     // Modo 'app': o tipo do ficheiro decide o sinal (despesas podem vir em positivo).
     let typeExplicit: TxType | null = null;
+    let typeUnknown: string | null = null;
     if (appTypes && iType >= 0) {
       const k = appTypeOf(cell(iType));
+      if (k === null && cell(iType)) typeUnknown = cell(iType);
       if (k === 'expense') {
         amount = -Math.abs(amount);
         typeExplicit = 'expense';
@@ -255,6 +259,7 @@ export function parseRows(table: RawTable, profile: ImportProfile): ParseResult 
       categoryName: iCategory >= 0 ? cell(iCategory) || null : null,
       subcategoryName: iSub >= 0 ? cell(iSub) || null : null,
       typeExplicit,
+      typeUnknown,
       state: iState >= 0 ? cell(iState).toUpperCase() : null,
       balance,
       hashKey: [cell(iDate), cell(iAmount), feeRaw, currency, cell(iDesc), balRaw].join('|'),

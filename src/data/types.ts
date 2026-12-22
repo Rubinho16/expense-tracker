@@ -196,6 +196,8 @@ export interface DraftRow {
   hash: string;
   /** Transação já registada com o mesmo montante e data a ±2 dias (só manuais, ou todas: ver ImportDraft.duplicateScope). */
   possibleManualDuplicateId: string | null;
+  /** Valor da coluna Tipo do ficheiro que a app não conhece: o utilizador tem de dizer o que significa. */
+  typeRawUnknown?: string;
   /** Categoria indicada no ficheiro que ainda não existe na app (fica por resolver até ser criada). */
   fileCategory?: { name: string; sub: string | null };
 }

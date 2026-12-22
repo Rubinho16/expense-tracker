@@ -5,7 +5,8 @@ import { classify, typeHint } from '../domain/classify';
 import { descKey, findDescriptionRule } from '../domain/descriptionRules';
 import { normalizeMerchant } from '../domain/merchant';
 
-export const needsCategory = (r: DraftRow): boolean => r.included && r.type !== 'transfer' && !r.categoryId;
+/** A linha ainda precisa de uma decisão: categoria, ou o que significa o Tipo do ficheiro. */
+export const needsCategory = (r: DraftRow): boolean => r.included && (!!r.typeRawUnknown || (r.type !== 'transfer' && !r.categoryId));
 
 export const effectiveLevel = (r: DraftRow): ConfidenceLevel => (needsCategory(r) ? 'low' : r.level);
 
@@ -63,7 +64,7 @@ export const setCategory = (d: ImportDraft, ids: string[], categoryId: string): 
   map(d, ids, (r) => ({ ...dropFileCategory(r), categoryId, confidence: 1, level: 'high', reason: { ...manual } }));
 
 export const setType = (d: ImportDraft, ids: string[], type: TxType): ImportDraft =>
-  map(d, ids, (r) => ({
+  map(d, ids, (r) => r.typeRawUnknown ? applyKind(r, type, null) : ({
     ...(type === 'transfer' ? dropFileCategory(r) : r),
     type,
     typeTouched: true,
@@ -218,4 +219,70 @@ export function resolveFileCategories(d: ImportDraft, cats: Category[]): ImportD
     return next;
   });
   return changed ? { ...d, rows } : d;
+}
+
+/* ───────────── Tipos do ficheiro que a app não conhece ───────────── */
+
+export type FileKind = TxType | 'refund';
+
+const kindKey = (s: string) => s.trim().toLocaleLowerCase();
+
+/** Valores da coluna Tipo que a app não conhece, com quantas linhas os usam. */
+export function unknownTypes(d: ImportDraft): { value: string; count: number }[] {
+  const m = new Map<string, { value: string; count: number }>();
+  for (const r of d.rows) {
+    if (!r.typeRawUnknown) continue;
+    const k = kindKey(r.typeRawUnknown);
+    const cur = m.get(k);
+    if (cur) cur.count++;
+    else m.set(k, { value: r.typeRawUnknown, count: 1 });
+  }
+  return [...m.values()].sort((a, b) => b.count - a.count);
+}
+
+/** Sugestão para um tipo desconhecido (investimentos e poupanças: transferência). */
+export function guessKind(value: string): FileKind {
+  const k = value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/invest|poupanc|saving|aplicac|deposito a prazo|bolsa|stock|crypto|etf/.test(k)) return 'transfer';
+  return 'expense';
+}
+
+/** Aplica um tipo a uma linha: acerta o sinal do montante (como na importação) e reavalia a confiança. */
+function applyKind(r: DraftRow, kind: FileKind, byId: Map<string, Category> | null): DraftRow {
+  const abs = Math.abs(r.amount);
+  const absBase = Math.abs(r.amountBase);
+  const type: TxType = kind === 'refund' ? 'expense' : kind;
+  const sign = kind === 'expense' ? -1 : kind === 'transfer' ? Math.sign(r.amount) || 1 : 1;
+  const next: DraftRow = {
+    ...r,
+    type,
+    typeForced: type === 'transfer',
+    typeTouched: true,
+    amount: sign * abs,
+    amountBase: sign * absBase,
+    categoryId: type === 'transfer' ? null : r.categoryId,
+  };
+  delete next.typeRawUnknown;
+  if (type === 'transfer') return { ...next, confidence: 0.9, level: 'high', reason: { key: 'reason.manual' } };
+  if (next.categoryId)
+    return {
+      ...next,
+      confidence: 1,
+      level: 'high',
+      reason: byId ? { key: 'reason.fromFile', params: { name: categoryLabel(byId, next.categoryId) } } : { key: 'reason.manual' },
+    };
+  return { ...next, confidence: 0.2, level: 'low', reason: { key: 'reason.manual' } };
+}
+
+/** Diz o que significa cada tipo desconhecido (por exemplo "investment" → transferência) e aplica-o às linhas. */
+export function applyTypeMapping(d: ImportDraft, mapping: Record<string, FileKind>, cats: Category[]): ImportDraft {
+  const byId = new Map(cats.map((c) => [c.id, c]));
+  const m = new Map(Object.entries(mapping).map(([k, v]) => [kindKey(k), v]));
+  return {
+    ...d,
+    rows: d.rows.map((r) => {
+      const kind = r.typeRawUnknown ? m.get(kindKey(r.typeRawUnknown)) : undefined;
+      return kind ? applyKind(r, kind, byId) : r;
+    }),
+  };
 }
