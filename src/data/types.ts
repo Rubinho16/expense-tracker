@@ -31,6 +31,8 @@ export interface Transaction {
   type: TxType;
   categoryId: string | null;
   description: string;
+  /** Só CSV: descrição original, quando foi substituída por uma regra de descrição ou à mão na validação. */
+  originalDescription?: string | null;
   merchant: string | null;
   source: 'manual' | 'csv';
   importBatchId: string | null;
@@ -58,6 +60,18 @@ export interface CategoryRule {
   confirmations: number;
   corrections: number;
   lastUsedAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+/** Regra manual: na importação de CSV, a descrição `match` é substituída por `replacement`. */
+export interface DescriptionRule {
+  id: string;
+  /** Descrição original, tal como o utilizador a escreveu. */
+  match: string;
+  /** Chave de comparação (sem acentos, maiúsculas, espaços normalizados). Única. */
+  matchKey: string;
+  replacement: string;
+  createdAt: ISODateTime;
   updatedAt: ISODateTime;
 }
 
@@ -138,6 +152,10 @@ export interface DraftRow {
   id: string;
   /** Número da linha de dados no ficheiro (1 = primeira depois do cabeçalho). */
   line: number;
+  /** Descrição do CSV, se a descrição foi substituída (por regra ou à mão). */
+  originalDescription?: string;
+  /** Regra de descrição que renomeou a linha (ausente se foi renomeada à mão). */
+  descriptionRuleId?: string;
   /** Como a linha foi detetada. `included` é a escolha atual do utilizador. */
   origin: 'ok' | 'ignored' | 'duplicate';
   included: boolean;
@@ -201,5 +219,5 @@ export interface ImportDraft {
   rulesLearned?: number;
 }
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 

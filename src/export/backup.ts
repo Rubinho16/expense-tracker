@@ -2,7 +2,7 @@
  * Backup completo (ZIP) e restauro. Formato documentado em docs/data-model.md.
  *
  *   expense-tracker-backup-AAAA-MM-DD.zip
- *     backup.json    { transactions, categories, rules, profiles, batches, fxRates, settings }
+ *     backup.json    { transactions, categories, rules, descriptionRules, profiles, batches, fxRates, settings }
  *     manifest.json  { appName, schemaVersion, exportedAt, counts, checksum (SHA-256 de backup.json) }
  */
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
@@ -12,6 +12,7 @@ import {
   SCHEMA_VERSION,
   type Category,
   type CategoryRule,
+  type DescriptionRule,
   type FxRate,
   type ImportBatch,
   type ImportProfile,
@@ -27,6 +28,7 @@ export interface BackupData {
   transactions: Transaction[];
   categories: Category[];
   rules: CategoryRule[];
+  descriptionRules: DescriptionRule[];
   profiles: ImportProfile[];
   batches: ImportBatch[];
   fxRates: FxRate[];
@@ -41,16 +43,19 @@ export interface Manifest {
   checksum: string;
 }
 
-const TABLES = ['transactions', 'categories', 'rules', 'profiles', 'batches', 'fxRates'] as const;
+const TABLES = ['transactions', 'categories', 'rules', 'descriptionRules', 'profiles', 'batches', 'fxRates'] as const;
+/** Versão do esquema em que cada tabela passou a existir (backups mais antigos não a têm). */
+const TABLE_SINCE: Partial<Record<keyof BackupData, number>> = { descriptionRules: 3 };
 type TableName = (typeof TABLES)[number];
 
 /* ───────────── Exportar ───────────── */
 
 export async function collectBackupData(): Promise<BackupData> {
-  return db.transaction('r', [db.transactions, db.categories, db.rules, db.profiles, db.batches, db.fxRates, db.settings], async () => ({
+  return db.transaction('r', [db.transactions, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.settings], async () => ({
     transactions: await db.transactions.toArray(),
     categories: await db.categories.orderBy('order').toArray(),
     rules: await db.rules.toArray(),
+    descriptionRules: await db.descriptionRules.toArray(),
     profiles: await db.profiles.toArray(),
     batches: await db.batches.toArray(),
     fxRates: await db.fxRates.toArray(),
@@ -63,6 +68,7 @@ export function countsOf(d: BackupData): Manifest['counts'] {
     transactions: d.transactions.length,
     categories: d.categories.length,
     rules: d.rules.length,
+    descriptionRules: d.descriptionRules.length,
     profiles: d.profiles.length,
     batches: d.batches.length,
     fxRates: d.fxRates.length,
@@ -105,12 +111,15 @@ export interface ParsedBackup {
  * Migrações do conteúdo do backup, de uma versão do esquema para a seguinte.
  * Ao subir SCHEMA_VERSION, acrescentar aqui o passo de `n` para `n + 1`.
  */
-const MIGRATIONS: Record<number, (d: BackupData) => BackupData> = {
+type RawBackup = Record<string, unknown>;
+const MIGRATIONS: Record<number, (d: RawBackup) => RawBackup> = {
   // v1 -> v2: acrescenta a tabela de rascunhos (fora do backup) e `Transaction.completedDate` (opcional). Sem alterações aos dados.
   1: (d) => d,
+  // v2 -> v3: nova tabela de regras de descrição.
+  2: (d) => ({ ...d, descriptionRules: Array.isArray(d.descriptionRules) ? d.descriptionRules : [] }),
 };
 
-export function migrateBackup(data: BackupData, from: number, to: number = SCHEMA_VERSION): BackupData {
+export function migrateBackup(data: RawBackup, from: number, to: number = SCHEMA_VERSION): RawBackup {
   let cur = data;
   for (let v = from; v < to; v++) cur = MIGRATIONS[v]?.(cur) ?? cur;
   return cur;
@@ -128,6 +137,8 @@ function validateData(raw: unknown): BackupData {
   needIds('transactions', 'id');
   needIds('categories', 'id');
   needIds('rules', 'id');
+  needIds('descriptionRules', 'id');
+  if (!arr('descriptionRules').every((r) => typeof r.matchKey === 'string' && typeof r.replacement === 'string')) throw new BackupError('BAD_DATA');
   needIds('profiles', 'id');
   needIds('batches', 'id');
   needIds('fxRates', 'date');
@@ -166,10 +177,13 @@ export async function readBackup(bytes: Uint8Array): Promise<ParsedBackup> {
   } catch {
     throw new BackupError('BAD_DATA');
   }
-  const data = migrateBackup(validateData(raw), manifest.schemaVersion);
+  if (!isObj(raw)) throw new BackupError('BAD_DATA');
+  const data = validateData(migrateBackup(raw, manifest.schemaVersion));
   const counts = countsOf(data);
   for (const k of Object.keys(counts) as (keyof BackupData)[]) {
-    if (manifest.counts[k] !== counts[k]) throw new BackupError('BAD_DATA'); // o manifesto não bate com o conteúdo
+    // Tabelas que ainda não existiam na versão do backup contam como 0.
+    const expected = manifest.counts[k] ?? (manifest.schemaVersion < (TABLE_SINCE[k] ?? 0) ? 0 : undefined);
+    if (expected !== counts[k]) throw new BackupError('BAD_DATA'); // o manifesto não bate com o conteúdo
   }
   return { manifest, data, fromVersion: manifest.schemaVersion };
 }
@@ -197,12 +211,13 @@ const newer = (a: string | undefined, b: string | undefined) => (a ?? '') > (b ?
 export async function restoreBackup(data: BackupData, mode: RestoreMode): Promise<RestoreResult> {
   const res = Object.fromEntries(TABLES.map((t) => [t, blank()])) as RestoreResult;
 
-  await db.transaction('rw', [db.transactions, db.categories, db.rules, db.profiles, db.batches, db.fxRates, db.settings, db.drafts], async () => {
+  await db.transaction('rw', [db.transactions, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.settings, db.drafts], async () => {
     if (mode === 'replace') {
-      await Promise.all([db.transactions, db.categories, db.rules, db.profiles, db.batches, db.fxRates, db.drafts].map((t) => t.clear()));
+      await Promise.all([db.transactions, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.drafts].map((t) => t.clear()));
       await db.transactions.bulkPut(data.transactions);
       await db.categories.bulkPut(data.categories);
       await db.rules.bulkPut(data.rules);
+      await db.descriptionRules.bulkPut(data.descriptionRules);
       await db.profiles.bulkPut(data.profiles);
       await db.batches.bulkPut(data.batches);
       await db.fxRates.bulkPut(data.fxRates);
@@ -288,6 +303,26 @@ export async function restoreBackup(data: BackupData, mode: RestoreMode): Promis
         ruleByMerchant.set(added.merchant, added);
         ruleIds.add(id);
         res.rules.added++;
+      }
+    }
+
+    // Regras de descrição (únicas pela descrição original)
+    const dRules = await db.descriptionRules.toArray();
+    const dByKey = new Map(dRules.map((r) => [r.matchKey, r]));
+    const dIds = new Set(dRules.map((r) => r.id));
+    for (const r of data.descriptionRules) {
+      const cur = dByKey.get(r.matchKey);
+      if (cur) {
+        if (newer(r.updatedAt, cur.updatedAt)) {
+          await db.descriptionRules.put({ ...r, id: cur.id });
+          res.descriptionRules.updated++;
+        } else res.descriptionRules.ignored++;
+      } else {
+        const added = { ...r, id: dIds.has(r.id) ? newId() : r.id };
+        await db.descriptionRules.add(added);
+        dByKey.set(added.matchKey, added);
+        dIds.add(added.id);
+        res.descriptionRules.added++;
       }
     }
 

@@ -335,6 +335,7 @@ export function TransactionsScreen() {
             <button class="btn" onClick={() => navigate('/backup')}>💾 {t('backup.title')}</button>
             <button class="btn" onClick={() => navigate('/import')}>⬆ {t('import.button')}</button>
             <button class="btn" onClick={() => navigate('/rules')}>🧠 {t('settings.rules')}</button>
+            <button class="btn" onClick={() => navigate('/desc-rules')}>✏️ {t('settings.descRules')}</button>
             <button class="btn" onClick={() => navigate('/categories')}>🏷️ {t('settings.categories')}</button>
           </div>
         </Sheet>

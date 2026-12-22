@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { t, getLanguage } from '../i18n';
 import type { ImportDraft, ImportProfile } from '../data/types';
-import { deleteDraft, getDraft, listProfiles, saveDraft, saveProfile } from '../data/repository';
+import { deleteDraft, getDraft, listDescriptionRules, listProfiles, listRules, saveDraft, saveProfile } from '../data/repository';
+import { applyDescriptionRules } from '../import/draftOps';
 import { decodeCsv, detectFormat, findProfile, readTable, type Detection } from '../import/csv';
 import { buildDraft } from '../import/draft';
 import { navigate } from './store';
@@ -21,7 +22,14 @@ export function ImportScreen() {
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    getDraft().then((d) => setPhase(d ? { kind: 'validate', draft: d } : { kind: 'pick' }));
+    void (async () => {
+      const d = await getDraft();
+      if (!d) return setPhase({ kind: 'pick' });
+      // Regras de descrição criadas entretanto também se aplicam às linhas por validar.
+      const next = applyDescriptionRules(d, await listDescriptionRules(), await listRules());
+      if (next !== d) await saveDraft(next);
+      setPhase({ kind: 'validate', draft: next });
+    })();
   }, []);
 
   const startWith = async (fileName: string, text: string, profile: ImportProfile) => {

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, getLanguage, type Key } from '../i18n';
-import type { DraftRow, ImportDraft, TxType } from '../data/types';
-import { categoryUsageCounts, deleteDraft, saveDraft } from '../data/repository';
+import type { CategoryRule, DraftRow, ImportDraft, TxType } from '../data/types';
+import { categoryUsageCounts, deleteDraft, listRules, saveDraft, upsertDescriptionRule } from '../data/repository';
 import { formatMoney } from '../domain/money';
 import { closeDraft, commitRows, isValidatable } from '../import/accept';
 import {
-  effectiveLevel, filterRows, needsCategory, setCategory, setIncluded, setType, similarRows, stats, type Filter,
+  csvDescription, effectiveLevel, filterRows, needsCategory, renameRows, sameDescriptionRows, setCategory, setIncluded, setType, similarRows, stats,
+  type Filter,
 } from '../import/draftOps';
 import { bumpData, showToast, useApp } from './store';
 import { CategoryChips } from './CategoryChips';
@@ -39,6 +40,9 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
+  const [catRules, setCatRules] = useState<CategoryRule[]>([]);
+  const [descText, setDescText] = useState('');
+  const [asRule, setAsRule] = useState(true);
 
   // Rascunho persistente: guarda depois de cada alteração e ao sair da página.
   const finished = useRef(false);
@@ -65,6 +69,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   }, []);
   useEffect(() => {
     categoryUsageCounts().then(setCounts);
+    void listRules().then(setCatRules);
   }, []);
 
   const s = useMemo(() => stats(draft), [draft]);
@@ -97,6 +102,28 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
     }
   };
 
+  const openEditor = (ids: string[]) => {
+    const row = ids.length === 1 ? byId.get(ids[0]) : undefined;
+    setDescText(row ? row.description : '');
+    setAsRule(true);
+    setEditing(ids);
+  };
+
+  /** Muda a descrição da linha e, se pedido, cria a regra e aplica-a às outras linhas iguais. */
+  const saveDescription = async (row: DraftRow) => {
+    const text = descText.trim();
+    if (!text) return;
+    const original = csvDescription(row);
+    let ids = [row.id];
+    let ruleId: string | null = null;
+    if (asRule && text !== original) {
+      ruleId = (await upsertDescriptionRule(original, text)).id;
+      ids = [row.id, ...sameDescriptionRows(draft, row).map((r) => r.id)];
+    }
+    setDraft(renameRows(draft, ids, text, catRules, ruleId));
+    setEditing(null);
+  };
+
   /** Passa as linhas (já classificadas) para a lista geral. As restantes ficam aqui em stand-by. */
   const validate = async (ids: string[]) => {
     if (busy) return;
@@ -105,6 +132,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
       const res = await commitRows(draft, ids, (r) => reasonText(r.reason, categories));
       if (res.imported === 0 && res.duplicates === 0) return;
       bumpData();
+      void listRules().then(setCatRules);
       setSelected(new Set());
       if (res.finished) {
         finished.current = true; // o rascunho já foi apagado: não voltar a guardá-lo
@@ -203,8 +231,8 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
           <button class="btn small primary" disabled={busy || selectedValidatable.length === 0} onClick={() => void validate(selectedValidatable)}>
             ✓ {t('v.validateSelected', { n: selectedValidatable.length })}
           </button>
-          <button class="btn small" onClick={() => setEditing([...selected])}>{t('v.bulkCategory')}</button>
-          <button class="btn small" onClick={() => setEditing([...selected])}>{t('v.bulkType')}</button>
+          <button class="btn small" onClick={() => openEditor([...selected])}>{t('v.bulkCategory')}</button>
+          <button class="btn small" onClick={() => openEditor([...selected])}>{t('v.bulkType')}</button>
           <button class="btn small" onClick={() => { setDraft(setIncluded(draft, [...selected], false)); setSelected(new Set()); }}>
             {t('v.bulkIgnore')}
           </button>
@@ -245,14 +273,17 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                   <input type="checkbox" class="v-check" aria-label={r.description} checked={selected.has(r.id)} onChange={() => toggleSel(r.id)} />
                   <span class="v-date">{r.date}</span>
                   <span class="v-desc">
-                    <span class="v-title">{r.description}</span>
+                    <button class="v-title link" onClick={() => openEditor([r.id])}>{r.description}</button>
+                    {r.originalDescription && (
+                      <span class="muted small-text renamed">✎ {t('v.original', { text: r.originalDescription })}{r.descriptionRuleId ? ` · ${t('v.byRule')}` : ''}</span>
+                    )}
                     <span class="muted small-text">{r.merchant}</span>
                     {r.possibleManualDuplicateId && <span class="badge warnb">{t('v.possibleDup')}</span>}
                   </span>
                   <span class="v-amount">{money(r)}</span>
                   <span class="v-pills">
-                    <button class="pill" onClick={() => setEditing([r.id])} aria-label={t('v.type')}>{t(`type.${r.type}` as Key)}</button>
-                    <button class={'pill cat' + (needsCategory(r) ? ' missing' : '')} onClick={() => setEditing([r.id])} aria-label={t('v.category')}>
+                    <button class="pill" onClick={() => openEditor([r.id])} aria-label={t('v.type')}>{t(`type.${r.type}` as Key)}</button>
+                    <button class={'pill cat' + (needsCategory(r) ? ' missing' : '')} onClick={() => openEditor([r.id])} aria-label={t('v.category')}>
                       {cat ? `${cat.icon} ${cat.name}` : r.type === 'transfer' ? '↔' : t('v.noCategory')}
                     </button>
                     <button class={`pill badge lv-${lv}`} onClick={() => toggleReason(r.id)} aria-expanded={openReasons.has(r.id)}>
@@ -312,6 +343,46 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
               <p class="muted small-text">
                 {single.date} · {formatMoney(single.amount, single.currency, lang)} · {reasonText(single.reason, categories)}
               </p>
+            )}
+            {single && !single.isFee && (
+              <div class="desc-edit">
+                <label>
+                  {t('v.description')}
+                  <input type="text" value={descText} maxLength={200} onInput={(e) => setDescText(e.currentTarget.value)} />
+                </label>
+                {descText.trim() && descText.trim() !== csvDescription(single) && (
+                  <label class="switch">
+                    <input type="checkbox" checked={asRule} onChange={(e) => setAsRule(e.currentTarget.checked)} />
+                    <span>
+                      {(() => {
+                        const n = sameDescriptionRows(draft, single).length;
+                        return n > 0 ? t('v.renameRuleMany', { n }) : t('v.renameRuleNone');
+                      })()}
+                    </span>
+                  </label>
+                )}
+                {single.originalDescription && <p class="muted small-text">{t('v.original', { text: single.originalDescription })}</p>}
+                <div class="seg">
+                  <button
+                    class="btn small primary"
+                    disabled={!descText.trim() || descText.trim() === single.description}
+                    onClick={() => void saveDescription(single)}
+                  >
+                    {t('v.renameSave')}
+                  </button>
+                  {single.originalDescription && (
+                    <button
+                      class="btn small"
+                      onClick={() => {
+                        setDraft(renameRows(draft, [single.id], single.originalDescription!, catRules, null));
+                        setEditing(null);
+                      }}
+                    >
+                      {t('v.renameRestore')}
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
             <div>
               <div class="label">{t('v.type')}</div>

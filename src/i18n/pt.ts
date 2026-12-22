@@ -1,5 +1,6 @@
 import { ptImport } from './pt-import';
 import { ptBackup } from './pt-backup';
+import { ptDesc } from './pt-desc';
 
 export const pt = {
   'app.name': 'Expense Tracker',
@@ -90,6 +91,7 @@ export const pt = {
   'voice.error': 'O ditado não funcionou. Tenta outra vez.',
   ...ptImport,
   ...ptBackup,
+  ...ptDesc,
 } as const;
 
 export type Dict = Record<keyof typeof pt, string>;

@@ -1,0 +1,28 @@
+import type { ptDesc } from './pt-desc';
+
+export const enDesc: Record<keyof typeof ptDesc, string> = {
+  'drules.title': 'Description rules',
+  'drules.intro': 'When a CSV line has this description, the app replaces it automatically. Case and accents are ignored.',
+  'drules.hint': 'Applies to future imports and to lines still waiting to be validated.',
+  'drules.new': 'New rule',
+  'drules.edit': 'Edit rule',
+  'drules.match': 'When the description is',
+  'drules.replacement': 'Replace with',
+  'drules.empty': "You don't have any description rules yet.",
+  'drules.search': 'Search rules',
+  'drules.noResults': 'No rules found.',
+  'drules.err.empty': 'Fill in both fields.',
+  'drules.err.duplicate': 'There is already a rule for that description.',
+  'drules.err.same': 'The new description is the same as the original.',
+  'drules.saved': 'Rule saved',
+  'drules.deleted': 'Rule deleted',
+  'v.description': 'Description',
+  'v.original': 'Original: {text}',
+  'v.byRule': 'rule',
+  'v.renameSave': 'Save description',
+  'v.renameRuleMany': 'Also use it on the other {n} identical lines and in future imports',
+  'v.renameRuleNone': 'Also use it in future imports (creates a rule)',
+  'v.renameRestore': 'Restore the original description',
+  'settings.descRules': 'Description rules',
+  'restore.resultDescRules': 'Description rules: {a} added · {u} updated · {i} ignored',
+};

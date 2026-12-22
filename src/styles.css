@@ -296,3 +296,9 @@ input[type='search'], input[type='date'] {
 .menu .btn { text-align: left; }
 .restore-ready .btn { text-align: left; height: auto; padding-top: 10px; padding-bottom: 10px; }
 .restore-ready .btn .small-text { font-weight: 400; opacity: .85; }
+
+/* ---- Regras de descricao ---- */
+.v-title.link { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.renamed { font-style: italic; }
+.desc-edit { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.drule .tx-main { gap: 2px; }

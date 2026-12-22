@@ -1,12 +1,13 @@
 # Modelo de dados
 
 Contrato entre o Módulo 1 (Registo) e o Módulo 2 (Análise). Fonte de verdade em código: `src/data/types.ts`.
-Esquema atual: **versão 2** (`SCHEMA_VERSION`).
+Esquema atual: **versão 3** (`SCHEMA_VERSION`).
 
 | Versão | Alteração |
 |---|---|
 | 1 | Transações, categorias, regras, perfis, lotes, taxas, definições |
 | 2 | Tabela `drafts` (rascunho da importação de CSV). Campo opcional `Transaction.completedDate` |
+| 3 | Tabela `descriptionRules` (regras manuais de substituição da descrição). Campo opcional `Transaction.originalDescription` |
 
 ## Regras de estabilidade
 - Alterar um campo ou tabela exige: nova `this.version(n)` em `src/data/db.ts` (nunca editar versões antigas), função `upgrade`, atualizar `SCHEMA_VERSION`, atualizar este documento e adicionar teste de migração.
@@ -34,7 +35,8 @@ Esquema atual: **versão 2** (`SCHEMA_VERSION`).
 | fxPending | boolean | `true` se a taxa foi estimada offline |
 | type | `expense` \| `income` \| `transfer` | |
 | categoryId | string \| null | |
-| description | string | Texto original (CSV) ou escrito/ditado |
+| description | string | Texto mostrado: o do CSV (ou o que o substituiu por uma regra de descrição) ou escrito/ditado |
+| originalDescription | string \| null (opcional) | Só CSV: texto original do CSV, quando a descrição foi substituída |
 | merchant | string \| null | Comerciante normalizado |
 | source | `manual` \| `csv` | |
 | importBatchId, importHash | string \| null | Só para CSV |
@@ -46,6 +48,10 @@ Esquema atual: **versão 2** (`SCHEMA_VERSION`).
 
 ### CategoryRule (`rules`)
 `{ id, merchant (único), categoryId, type, confirmations, corrections, lastUsedAt, updatedAt }`
+
+### DescriptionRule (`descriptionRules`)
+Índices: `id, &matchKey`
+`{ id, match, matchKey, replacement, createdAt, updatedAt }`. Na importação de CSV, as linhas cuja descrição tem a mesma `matchKey` (sem acentos, maiúsculas, espaços normalizados) passam a ter `replacement` como descrição. O comerciante (`merchant`) é calculado a partir da descrição nova, por isso as regras de categoria aprendem com o nome novo. O hash de duplicados continua a usar o texto original do CSV.
 
 ### ImportProfile (`profiles`)
 `{ id, name, headerSignature, delimiter, encoding, dateFormat, decimalSep, columnMap, options, updatedAt }`
@@ -92,6 +98,7 @@ Gerado em `src/export/backup.ts`. Nome: `expense-tracker-backup-AAAA-MM-DD.zip`.
   transactions: Transaction[],
   categories:   Category[],
   rules:        CategoryRule[],
+  descriptionRules: DescriptionRule[],
   profiles:     ImportProfile[],
   batches:      ImportBatch[],
   fxRates:      FxRate[],
@@ -104,23 +111,23 @@ Os registos têm exatamente a forma das tabelas descritas acima. O rascunho da i
 ```
 {
   appName:       "expense-tracker",
-  schemaVersion: 2,
+  schemaVersion: 3,
   exportedAt:    "2026-12-19T10:00:00.000Z",
-  counts:        { transactions, categories, rules, profiles, batches, fxRates, settings },
+  counts:        { transactions, categories, rules, descriptionRules, profiles, batches, fxRates, settings },
   checksum:      "<SHA-256 em hexadecimal dos bytes de backup.json>"
 }
 ```
 
 ### Validação ao restaurar
 O ZIP é recusado, sem alterar nada, se: não for um ZIP, faltar um dos ficheiros, o manifesto for ilegível, `appName` for outro, o checksum não bater, `schemaVersion` for maior que a da app ("Atualiza a app antes de restaurar"), os dados forem inválidos, ou as contagens do manifesto não baterem com o conteúdo.
-Backups de versões anteriores são migrados (`MIGRATIONS` em `src/export/backup.ts`; ao subir `SCHEMA_VERSION`, acrescentar o passo correspondente).
+Backups de versões anteriores são migrados (um backup v2 não tem `descriptionRules`: conta como lista vazia) (`MIGRATIONS` em `src/export/backup.ts`; ao subir `SCHEMA_VERSION`, acrescentar o passo correspondente).
 
 ### Modos de restauro (sempre atómicos)
 - **Substituir:** apaga transações, categorias, regras, perfis, lotes, taxas e rascunho, e repõe os do backup. As definições também vêm do backup.
 - **Juntar:** junta por `id`. O que já existe mantém-se; em conflito prevalece o `updatedAt` mais recente.
   - Transações com o mesmo `importHash` não são duplicadas (mesmo com ids diferentes).
   - Categorias com o mesmo nome (sem distinguir maiúsculas) contam como a mesma; as referências do backup (transações e regras) são redirecionadas.
-  - Regras são únicas por `merchant`; perfis por `headerSignature`.
+  - Regras são únicas por `merchant`; regras de descrição por `matchKey`; perfis por `headerSignature`.
   - Taxas em cache: acrescentam-se as datas e moedas que faltam.
   - As definições locais mantêm-se.
 

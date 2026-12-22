@@ -1,6 +1,7 @@
 import type { Dict } from './pt';
 import { enImport } from './en-import';
 import { enBackup } from './en-backup';
+import { enDesc } from './en-desc';
 
 export const en: Dict = {
   'app.name': 'Expense Tracker',
@@ -91,4 +92,5 @@ export const en: Dict = {
   'voice.error': "Dictation didn't work. Try again.",
   ...enImport,
   ...enBackup,
+  ...enDesc,
 };

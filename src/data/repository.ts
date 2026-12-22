@@ -4,10 +4,12 @@
  */
 import { db } from './db';
 import { nowIso } from '../domain/clock';
+import { descKey } from '../domain/descriptionRules';
 import {
   SCHEMA_VERSION,
   type Category,
   type CategoryRule,
+  type DescriptionRule,
   type FxRate,
   type ImportDraft,
   type ImportProfile,
@@ -21,7 +23,7 @@ import {
 export const newId = (): string => crypto.randomUUID();
 
 export class RepoError extends Error {
-  constructor(public code: 'EMPTY_NAME' | 'DUPLICATE_NAME' | 'NOT_FOUND' | 'INVALID_TARGET', message?: string) {
+  constructor(public code: 'EMPTY_NAME' | 'DUPLICATE_NAME' | 'NOT_FOUND' | 'INVALID_TARGET' | 'SAME_TEXT', message?: string) {
     super(message ?? code);
     this.name = 'RepoError';
   }
@@ -219,6 +221,58 @@ export async function updateRule(id: string, patch: Partial<Pick<CategoryRule, '
 }
 
 export const deleteRule = (id: string) => db.rules.delete(id);
+
+/* ───────────── Regras de descrição ───────────── */
+
+export const listDescriptionRules = (): Promise<DescriptionRule[]> => db.descriptionRules.toArray();
+
+function checkRule(match: string, replacement: string): { match: string; replacement: string } {
+  const m = match.trim();
+  const r = replacement.trim();
+  if (!m || !r) throw new RepoError('EMPTY_NAME');
+  if (m === r) throw new RepoError('SAME_TEXT');
+  return { match: m, replacement: r };
+}
+
+/** Cria uma regra, ou atualiza a substituição se já existir uma para a mesma descrição. */
+export async function upsertDescriptionRule(match: string, replacement: string): Promise<DescriptionRule> {
+  const v = checkRule(match, replacement);
+  return db.transaction('rw', db.descriptionRules, async () => {
+    const key = descKey(v.match);
+    const ts = nowIso();
+    const cur = await db.descriptionRules.where('matchKey').equals(key).first();
+    const rule: DescriptionRule = cur
+      ? { ...cur, replacement: v.replacement, updatedAt: ts }
+      : { id: newId(), match: v.match, matchKey: key, replacement: v.replacement, createdAt: ts, updatedAt: ts };
+    await db.descriptionRules.put(rule);
+    return rule;
+  });
+}
+
+/** Cria (sem id) ou edita (com id) uma regra. Recusa se já houver outra regra para a mesma descrição. */
+export async function saveDescriptionRule(input: { id?: string; match: string; replacement: string }): Promise<DescriptionRule> {
+  const v = checkRule(input.match, input.replacement);
+  return db.transaction('rw', db.descriptionRules, async () => {
+    const key = descKey(v.match);
+    const clash = await db.descriptionRules.where('matchKey').equals(key).first();
+    if (clash && clash.id !== input.id) throw new RepoError('DUPLICATE_NAME');
+    const ts = nowIso();
+    const cur = input.id ? await db.descriptionRules.get(input.id) : undefined;
+    if (input.id && !cur) throw new RepoError('NOT_FOUND');
+    const rule: DescriptionRule = { id: cur?.id ?? newId(), match: v.match, matchKey: key, replacement: v.replacement, createdAt: cur?.createdAt ?? ts, updatedAt: ts };
+    await db.descriptionRules.put(rule);
+    return rule;
+  });
+}
+
+export const deleteDescriptionRule = (id: string) => db.descriptionRules.delete(id);
+
+/** Descrições originais de transações importadas (sugestões ao criar uma regra). */
+export async function listImportedDescriptions(): Promise<string[]> {
+  const set = new Set<string>();
+  await db.transactions.where('source').equals('csv').each((t) => set.add(t.originalDescription ?? t.description));
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
 
 /* ───────────── Importação de CSV ───────────── */
 

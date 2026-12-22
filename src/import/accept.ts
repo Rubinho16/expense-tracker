@@ -53,6 +53,7 @@ export async function commitRows(draft: ImportDraft, ids: string[], reasonText: 
       type: r.type,
       categoryId: r.categoryId,
       description: r.description,
+      ...(r.originalDescription ? { originalDescription: r.originalDescription } : {}),
       merchant: r.merchant,
       source: 'csv',
       importBatchId: batchId,

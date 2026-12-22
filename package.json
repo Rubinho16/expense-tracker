@@ -12,7 +12,8 @@
     "e2e": "node scripts/e2e-smoke.mjs",
     "e2e:import": "node scripts/e2e-import.mjs",
     "e2e:select": "node scripts/e2e-select.mjs",
-    "e2e:backup": "node scripts/e2e-backup.mjs"
+    "e2e:backup": "node scripts/e2e-backup.mjs",
+    "e2e:desc": "node scripts/e2e-desc.mjs"
   },
   "type": "module",
   "dependencies": {

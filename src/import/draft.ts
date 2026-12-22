@@ -1,11 +1,12 @@
 import type { DraftRow, ImportDraft, ImportProfile, Language, Transaction } from '../data/types';
-import { findExistingHashes, listManualTransactions, listRules } from '../data/repository';
+import { findExistingHashes, listDescriptionRules, listManualTransactions, listRules } from '../data/repository';
 import { classify, typeHint } from '../domain/classify';
 import { nowIso, todayIso } from '../domain/clock';
 import { convertToBase, getQuote } from '../domain/fx';
 import { sha256Hex } from '../domain/hash';
 import { normalizeMerchant } from '../domain/merchant';
 import { parseRows, readTable, type ParsedRow } from './csv';
+import { applyDescriptionRules } from './draftOps';
 
 export const FEE_MERCHANT = 'COMISSAO';
 const feeLabel = (lang: Language) => (lang === 'en' ? 'Fee' : 'Comissão');
@@ -111,7 +112,7 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
     }
   }
 
-  return {
+  const draft: ImportDraft = {
     id: 'current',
     fileName: args.fileName,
     profileId: profile.id,
@@ -122,4 +123,6 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
     errors: parsed.errors,
     warnings: parsed.warnings,
   };
+  // Regras de descrição: substituem a descrição (e o comerciante) antes da validação.
+  return applyDescriptionRules(draft, await listDescriptionRules(), rules);
 }

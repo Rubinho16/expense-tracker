@@ -43,6 +43,7 @@ async function seed() {
   await db.rules.add({ id: 'r1', merchant: 'MERCADONA', categoryId: sup.id, type: 'expense', confirmations: 4, corrections: 0, lastUsedAt: '2026-11-18T10:00:00.000Z', updatedAt: '2026-11-18T10:00:00.000Z' });
   await db.batches.add({ id: 'b1', fileName: 'revolut.csv', profileId: 'revolut', importedAt: '2026-11-21T10:00:00.000Z', counts: { total: 16, imported: 15, duplicates: 0, ignored: 2, errors: 0 } });
   await db.fxRates.add({ date: '2026-11-17', ecbDate: '2026-11-17', base: 'EUR', rates: { HUF: 390 } });
+  await db.descriptionRules.add({ id: 'd1', match: 'Senhorio Exemplo', matchKey: 'SENHORIO EXEMPLO', replacement: 'Renda', createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' });
   await updateSettings({ language: 'en', onboardingDone: true });
   return { casa, sup };
 }
@@ -112,7 +113,7 @@ describe('backup ZIP', () => {
     expect(Object.keys(files).sort()).toEqual(['backup.json', 'manifest.json']);
     const m = JSON.parse(strFromU8(files['manifest.json']));
     expect(m).toMatchObject({ appName: BACKUP_APP_NAME, schemaVersion: SCHEMA_VERSION, exportedAt: '2026-12-19T10:00:00.000Z' });
-    expect(m.counts).toEqual({ transactions: 6, categories: 2, rules: 1, profiles: 0, batches: 1, fxRates: 1, settings: 1 });
+    expect(m.counts).toEqual({ transactions: 6, categories: 2, rules: 1, descriptionRules: 1, profiles: 0, batches: 1, fxRates: 1, settings: 1 });
     expect(m.checksum).toBe(await sha256HexBytes(files['backup.json']));
     expect(manifest.checksum).toBe(m.checksum);
   });
@@ -127,7 +128,7 @@ describe('backup ZIP', () => {
     const manifest = { appName: BACKUP_APP_NAME, schemaVersion: SCHEMA_VERSION, exportedAt: 'x', counts: countsOf(backup as BackupData), checksum: await sha256HexBytes(bytes), ...over };
     return zipSync({ 'backup.json': tamper ? strToU8(JSON.stringify(backup) + ' ') : bytes, 'manifest.json': strToU8(JSON.stringify(manifest)) });
   };
-  const empty: BackupData = { transactions: [], categories: [], rules: [], profiles: [], batches: [], fxRates: [], settings: null };
+  const empty: BackupData = { transactions: [], categories: [], rules: [], descriptionRules: [], profiles: [], batches: [], fxRates: [], settings: null };
 
   it.each([
     ['ficheiro que não é ZIP', () => Promise.resolve(strToU8('isto não é um zip')), 'NOT_ZIP'],
@@ -143,6 +144,19 @@ describe('backup ZIP', () => {
   ])('recusa: %s', async (_name, make, code) => {
     await expect(readBackup(await make())).rejects.toMatchObject({ code });
     await expect(readBackup(await make())).rejects.toBeInstanceOf(BackupError);
+  });
+
+  it('aceita um backup da versão 2 (sem regras de descrição) e migra-o', async () => {
+    const { descriptionRules: _omit, ...v2 } = empty;
+    const counts = { transactions: 0, categories: 0, rules: 0, profiles: 0, batches: 0, fxRates: 0, settings: 0 };
+    const bytes = strToU8(JSON.stringify(v2));
+    const zip = zipSync({
+      'backup.json': bytes,
+      'manifest.json': strToU8(JSON.stringify({ appName: BACKUP_APP_NAME, schemaVersion: 2, exportedAt: 'x', counts, checksum: await sha256HexBytes(bytes) })),
+    });
+    const parsed = await readBackup(zip);
+    expect(parsed.fromVersion).toBe(2);
+    expect(parsed.data.descriptionRules).toEqual([]);
   });
 
   it('aceita e migra um backup de uma versão anterior', async () => {
@@ -170,6 +184,7 @@ describe('restaurar (critério 14)', () => {
     expect(restored.transactions.sort((a, b) => a.id.localeCompare(b.id))).toEqual(original.transactions.sort((a, b) => a.id.localeCompare(b.id)));
     expect(restored.categories).toEqual(original.categories);
     expect(restored.rules).toEqual(original.rules);
+    expect(restored.descriptionRules).toEqual(original.descriptionRules);
     expect(restored.batches).toEqual(original.batches);
     expect(restored.fxRates).toEqual(original.fxRates);
     expect(restored.settings).toMatchObject({ language: 'en', onboardingDone: true, schemaVersion: SCHEMA_VERSION });
@@ -271,7 +286,8 @@ describe('restaurar (critério 14)', () => {
     const backup = await collectBackupData();
     fresh();
     await createCategory({ name: 'Local' });
-    const t = backup.transactions[0];
+    // uma transação sem importHash, para o duplicado não ser simplesmente ignorado
+    const t = backup.transactions.find((x) => !x.importHash)!;
     const broken: BackupData = { ...backup, transactions: [t, { ...t }] }; // o mesmo id duas vezes
     await expect(restoreBackup(broken, 'merge')).rejects.toBeTruthy();
     expect(await db.transactions.count()).toBe(0);
