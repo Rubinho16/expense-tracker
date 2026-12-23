@@ -383,3 +383,13 @@ input[type='search'], input[type='date'] {
 .incoming-row { flex-wrap: wrap; }
 .incoming-row .grow { flex: 1 1 100%; }
 .incoming-row select { flex: 1 1 45%; }
+
+/* ---- Transferencias entre contas ---- */
+.pairs-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-color: #3b82f6; }
+.pair-row { align-items: center; gap: 8px; padding: 10px; }
+.pair-leg { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: .9rem; }
+.pair-arrow { color: var(--muted); }
+.pair-line { margin-bottom: 8px; }
+.badge.pairb { display: inline-block; align-self: flex-start; margin-top: 2px; background: color-mix(in srgb, #3b82f6 16%, transparent); color: #1d4ed8; padding: 2px 8px; border-radius: 999px; font-size: .75rem; }
+.counter-box { display: flex; flex-direction: column; gap: 6px; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--primary); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }

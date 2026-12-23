@@ -33,6 +33,8 @@ export interface Transaction {
   share?: number;
   /** A outra conta numa transferência ou investimento (origem de uma entrada, destino de uma saída). */
   counterAccountId?: string | null;
+  /** Liga as duas pontas de uma transferência entre contas do utilizador (o mesmo id nas duas). */
+  transferPairId?: string | null;
   date: ISODate;
   /** Só CSV: data de conclusão no banco (pode ser o dia seguinte ou null se ainda pendente). */
   completedDate?: ISODate | null;
@@ -243,6 +245,10 @@ export interface DraftRow {
   incomingAsk?: boolean;
   /** Origem de uma transferência que entra (resposta à pergunta). */
   counterAccountId?: string | null;
+  /** Transação já registada noutra conta que parece ser a outra ponta desta transferência (sugestão). */
+  pairSuggestion?: { txId: string; accountId: string };
+  /** Confirmado: ao validar, liga-se a esta transação. */
+  pairWith?: string;
   /** Valor da coluna Tipo do ficheiro que a app não conhece: o utilizador tem de dizer o que significa. */
   typeRawUnknown?: string;
   /** Categoria indicada no ficheiro que ainda não existe na app (fica por resolver até ser criada). */

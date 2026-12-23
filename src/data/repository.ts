@@ -86,7 +86,10 @@ export async function updateTransaction(id: string, patch: Partial<Omit<Transact
   return next;
 }
 
-export const deleteTransaction = (id: string) => db.transactions.delete(id);
+/** Apaga uma transação. Se estava ligada a outra ponta de uma transferência, a outra fica desligada. */
+export async function deleteTransaction(id: string): Promise<void> {
+  await deleteTransactions([id]);
+}
 
 /**
  * Muda a categoria de várias transações (atómico). Devolve as versões anteriores das que mudaram
@@ -136,14 +139,85 @@ export async function replaceRules(rules: CategoryRule[]): Promise<void> {
   });
 }
 
-/** Apaga várias de uma vez (atómico). */
-export const deleteTransactions = (ids: string[]) => db.transactions.bulkDelete(ids);
+/** Apaga várias de uma vez (atómico). As outras pontas de transferências ligadas ficam desligadas. */
+export async function deleteTransactions(ids: string[]): Promise<void> {
+  await db.transaction('rw', db.transactions, async () => {
+    const gone = (await db.transactions.bulkGet(ids)).filter((t): t is Transaction => !!t);
+    const pairIds = gone.map((t) => t.transferPairId).filter((p): p is string => !!p);
+    await db.transactions.bulkDelete(ids);
+    if (pairIds.length) {
+      const set = new Set(ids);
+      const partners = (await db.transactions.toArray()).filter((t) => t.transferPairId && pairIds.includes(t.transferPairId) && !set.has(t.id));
+      for (const p of partners) await db.transactions.put({ ...p, transferPairId: null });
+    }
+  });
+}
 
-/** Repõe várias transações apagadas (usado pelo "Desfazer" do apagar em lote). */
-export const restoreTransactions = (txs: Transaction[]) => db.transactions.bulkPut(txs);
+/* ───────────── Transferências entre contas ───────────── */
 
+/**
+ * Liga pares de transações como as duas pontas de uma transferência: ficam do tipo transferência
+ * (mantendo o sentido), sem categoria, com a outra conta indicada. Devolve as versões anteriores (para "Desfazer").
+ */
+export async function linkTransfers(pairs: [string, string][]): Promise<Transaction[]> {
+  return db.transaction('rw', db.transactions, async () => {
+    const ts = nowIso();
+    const before: Transaction[] = [];
+    for (const [aId, bId] of pairs) {
+      const a = await db.transactions.get(aId);
+      const b = await db.transactions.get(bId);
+      if (!a || !b || a.transferPairId || b.transferPairId) continue;
+      const pairId = newId();
+      for (const [x, other] of [[a, b], [b, a]] as const) {
+        before.push(x);
+        await db.transactions.put({
+          ...x,
+          ...(retypePatch(x, 'transfer') ?? {}),
+          counterAccountId: other.accountId ?? null,
+          transferPairId: pairId,
+          updatedAt: ts,
+        });
+      }
+    }
+    return before;
+  });
+}
+
+/** Desliga as duas pontas de uma transferência (mantêm o tipo e a outra conta). */
+export async function unlinkTransfer(txId: string): Promise<Transaction[]> {
+  return db.transaction('rw', db.transactions, async () => {
+    const tx = await db.transactions.get(txId);
+    if (!tx?.transferPairId) return [];
+    const legs = (await db.transactions.toArray()).filter((t) => t.transferPairId === tx.transferPairId);
+    const ts = nowIso();
+    for (const l of legs) await db.transactions.put({ ...l, transferPairId: null, updatedAt: ts });
+    return legs;
+  });
+}
+
+/** A outra ponta de uma transferência ligada (ou undefined). */
+export async function getTransferPartner(tx: Transaction): Promise<Transaction | undefined> {
+  if (!tx.transferPairId) return undefined;
+  return (await db.transactions.toArray()).find((t) => t.transferPairId === tx.transferPairId && t.id !== tx.id);
+}
+
+/**
+ * Repõe várias transações apagadas (usado pelo "Desfazer" do apagar em lote). Apagar desliga a outra ponta,
+ * por isso uma ligação cuja outra ponta já não a tem fica sem efeito (evita pares coxos).
+ */
+export async function restoreTransactions(txs: Transaction[]): Promise<void> {
+  await db.transaction('rw', db.transactions, async () => {
+    const restoring = new Set(txs.map((t) => t.id));
+    const counts = new Map<string, number>();
+    for (const t of txs) if (t.transferPairId) counts.set(t.transferPairId, (counts.get(t.transferPairId) ?? 0) + 1);
+    if (counts.size) for (const t of await db.transactions.toArray()) {
+      if (t.transferPairId && counts.has(t.transferPairId) && !restoring.has(t.id)) counts.set(t.transferPairId, (counts.get(t.transferPairId) ?? 0) + 1);
+    }
+    await db.transactions.bulkPut(txs.map((t) => (t.transferPairId && (counts.get(t.transferPairId) ?? 0) < 2 ? { ...t, transferPairId: null } : t)));
+  });
+}
 /** Repõe uma transação apagada (usado pelo "Desfazer"). */
-export const restoreTransaction = (tx: Transaction) => db.transactions.put(tx);
+export const restoreTransaction = (tx: Transaction) => restoreTransactions([tx]);
 
 export const findTransactionByHash = (hash: string) => db.transactions.where('importHash').equals(hash).first();
 

@@ -149,7 +149,7 @@ describe('emojis', () => {
 describe('Excel e backup com subcategorias', () => {
   const L: XlsxLabels = {
     sheetTransactions: 'T', sheetSummary: 'R', sheetCategories: 'C', date: 'Data', description: 'D', merchant: 'M', category: 'Categoria',
-    subcategory: 'Subcategoria', type: 'Tipo', amount: 'Montante', currency: 'Moeda', amountEur: 'EUR', rate: 'Taxa', source: 'Origem', account: 'Conta', share: 'Parte', myEur: 'A tua parte (EUR)',
+    subcategory: 'Subcategoria', type: 'Tipo', amount: 'Montante', currency: 'Moeda', amountEur: 'EUR', rate: 'Taxa', source: 'Origem', account: 'Conta', share: 'Parte', myEur: 'A tua parte (EUR)', counterAccount: 'Outra conta',
     types: { expense: 'Despesa', income: 'Receita', investment: 'Inv', transfer: 'Transf' }, sources: { manual: 'Manual', csv: 'CSV' }, noCategory: 'Sem categoria',
     expenses: 'Despesas', income: 'Receitas', investments: 'Investimento', investedNet: 'Investido', total: 'Total', note: 'n', catName: 'Nome', catParent: 'Principal', catIcon: 'I', catColor: 'Cor', catOrder: 'O', catCount: 'N',
   };

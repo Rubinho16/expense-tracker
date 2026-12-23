@@ -341,13 +341,13 @@ export async function restoreBackup(data: BackupData, mode: RestoreMode): Promis
       const cur = existingIds.get(t.id);
       if (cur) {
         if (newer(t.updatedAt, cur.updatedAt)) {
-          await db.transactions.put({ ...t, categoryId: cat(t.categoryId), accountId: acc(t.accountId) });
+          await db.transactions.put({ ...t, categoryId: cat(t.categoryId), accountId: acc(t.accountId), counterAccountId: acc(t.counterAccountId) });
           res.transactions.updated++;
         } else res.transactions.ignored++;
       } else if (t.importHash && existingHashes.has(hashKey({ accountId: acc(t.accountId), importHash: t.importHash }))) {
         res.transactions.ignored++;
       } else {
-        const mapped = { ...t, categoryId: cat(t.categoryId), accountId: acc(t.accountId) };
+        const mapped = { ...t, categoryId: cat(t.categoryId), accountId: acc(t.accountId), counterAccountId: acc(t.counterAccountId) };
         await db.transactions.add(mapped);
         if (t.importHash) existingHashes.add(hashKey(mapped));
         res.transactions.added++;

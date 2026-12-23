@@ -20,6 +20,7 @@ export function xlsxLabels(): XlsxLabels {
     account: t('x.account'),
     share: t('x.share'),
     myEur: t('x.myEur'),
+    counterAccount: t('x.counterAccount'),
     types: { expense: t('type.expense'), income: t('type.income'), investment: t('type.investment'), transfer: t('type.transfer') },
     sources: { manual: t('x.manual'), csv: t('x.csv') },
     noCategory: t('common.noCategory'),

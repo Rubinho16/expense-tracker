@@ -292,7 +292,8 @@ export function applyTypeMapping(d: ImportDraft, mapping: Record<string, FileKin
 
 /* ───────────── Entradas numa conta com "perguntar sempre" ───────────── */
 
-export const incomingRows = (d: ImportDraft): DraftRow[] => d.rows.filter((r) => r.incomingAsk && r.included);
+/** Entradas por decidir (as que têm sugestão de par são tratadas primeiro pela sugestão). */
+export const incomingRows = (d: ImportDraft): DraftRow[] => d.rows.filter((r) => r.incomingAsk && r.included && !r.pairSuggestion);
 
 /** Sugestão: o tipo que a app já aprendeu para este remetente (ou transferência, por defeito). */
 export const incomingSuggestion = (r: DraftRow): 'income' | 'transfer' => (r.type === 'income' && r.categoryId ? 'income' : 'transfer');
@@ -311,4 +312,48 @@ function answerOne(r: DraftRow, kind: 'income' | 'transfer', from: string | null
 export function answerIncoming(d: ImportDraft, answers: Record<string, { kind: 'income' | 'transfer'; from?: string | null }>, cats: Category[]): ImportDraft {
   const byId = new Map(cats.map((c) => [c.id, c]));
   return { ...d, rows: d.rows.map((r) => (r.incomingAsk && answers[r.id] ? answerOne(r, answers[r.id].kind, answers[r.id].from ?? null, byId) : r)) };
+}
+
+/* ───────────── Transferências entre contas (sugestões de par) ───────────── */
+
+export const pairSuggestions = (d: ImportDraft): DraftRow[] => d.rows.filter((r) => r.included && r.pairSuggestion && !r.pairWith);
+
+/** Confirma: as linhas passam a transferências ligadas à outra ponta (que muda também ao validar). */
+export function acceptPairs(d: ImportDraft, ids: string[]): ImportDraft {
+  const set = new Set(ids);
+  return {
+    ...d,
+    rows: d.rows.map((r) => {
+      if (!set.has(r.id) || !r.pairSuggestion) return r;
+      const next: DraftRow = {
+        ...r,
+        type: 'transfer',
+        typeForced: false,
+        typeTouched: true,
+        categoryId: null,
+        counterAccountId: r.pairSuggestion.accountId,
+        pairWith: r.pairSuggestion.txId,
+        confidence: 1,
+        level: 'high',
+        reason: { key: 'reason.paired' },
+      };
+      delete next.incomingAsk;
+      delete next.fileCategory;
+      return next;
+    }),
+  };
+}
+
+/** Recusa as sugestões (a linha fica como estava). */
+export function dismissPairs(d: ImportDraft, ids: string[]): ImportDraft {
+  const set = new Set(ids);
+  return {
+    ...d,
+    rows: d.rows.map((r) => {
+      if (!set.has(r.id) || !r.pairSuggestion) return r;
+      const next = { ...r };
+      delete next.pairSuggestion;
+      return next;
+    }),
+  };
 }

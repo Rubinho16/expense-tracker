@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, tn, getLanguage, type Key } from '../i18n';
-import { TX_TYPES, type Account, type CategoryRule, type DraftRow, type ImportDraft } from '../data/types';
-import { categoryUsageCounts, createCategory, deleteDraft, listCategories, listRules, saveDraft, upsertDescriptionRule } from '../data/repository';
+import { TX_TYPES, type Account, type CategoryRule, type DraftRow, type ImportDraft, type Transaction } from '../data/types';
+import { categoryUsageCounts, createCategory, deleteDraft, listCategories, listRules, listTransactions, saveDraft, upsertDescriptionRule } from '../data/repository';
 import { suggestEmoji } from '../domain/emoji';
 import { COLORS } from './categoryDefaults';
 import { formatMoney } from '../domain/money';
 import { closeDraft, commitRows, isValidatable } from '../import/accept';
 import {
-  answerIncoming, applyTypeMapping, csvDescription, incomingRows, incomingSuggestion, effectiveLevel, filterRows, guessKind, missingCategories, unknownTypes, type FileKind, needsCategory, renameRows, resolveFileCategories, sameDescriptionRows, setCategory,
+  acceptPairs, answerIncoming, applyTypeMapping, dismissPairs, pairSuggestions, csvDescription, incomingRows, incomingSuggestion, effectiveLevel, filterRows, guessKind, missingCategories, unknownTypes, type FileKind, needsCategory, renameRows, resolveFileCategories, sameDescriptionRows, setCategory,
   setIncluded, setType, similarRows, stats,
   type Filter,
 } from '../import/draftOps';
@@ -95,6 +95,12 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const missing = useMemo(() => missingCategories(draft), [draft]);
   const unknown = useMemo(() => unknownTypes(draft), [draft]);
   const incoming = useMemo(() => incomingRows(draft), [draft]);
+  const pairs = useMemo(() => pairSuggestions(draft), [draft]);
+  const [pairOff, setPairOff] = useState<Set<string>>(new Set());
+  const [partners, setPartners] = useState<Map<string, Transaction>>(new Map());
+  useEffect(() => {
+    if (pairs.length) void listTransactions().then((txs) => setPartners(new Map(txs.map((x) => [x.id, x]))));
+  }, [pairs.length]);
   const [answers, setAnswers] = useState<Record<string, { kind: 'income' | 'transfer'; from: string | null }>>({});
   const answerOf = (r: DraftRow) => answers[r.id] ?? { kind: incomingSuggestion(r), from: null };
   const [kinds, setKinds] = useState<Record<string, FileKind>>({});
@@ -282,6 +288,50 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
         </p>
       ))}
 
+      {pairs.length > 0 && (
+        <section class="card missing-cats pair-ask" role="status">
+          <p><strong>{tn('pairs.question', pairs.length)}</strong></p>
+          {pairs.slice(0, 30).map((r) => {
+            const o = partners.get(r.pairSuggestion!.txId);
+            return (
+              <label key={r.id} class="switch pair-line">
+                <input
+                  type="checkbox"
+                  checked={!pairOff.has(r.id)}
+                  onChange={(e) => {
+                    const n = new Set(pairOff);
+                    e.currentTarget.checked ? n.delete(r.id) : n.add(r.id);
+                    setPairOff(n);
+                  }}
+                />
+                <span>
+                  <span class="block">{r.description} · {formatMoney(r.amount, r.currency, lang)}</span>
+                  <span class="muted small-text">
+                    {t(r.amount > 0 ? 'pairs.fromLine' : 'pairs.toLine', { name: accName(r.pairSuggestion!.accountId) })}
+                    {o ? ` · ${o.description || '—'} · ${o.date}` : ''}
+                  </span>
+                </span>
+              </label>
+            );
+          })}
+          <div class="seg">
+            <button
+              class="btn primary small"
+              onClick={() => {
+                const shown = pairs.slice(0, 30);
+                const yes = shown.filter((r) => !pairOff.has(r.id)).map((r) => r.id);
+                const no = shown.filter((r) => pairOff.has(r.id)).map((r) => r.id);
+                setDraft(dismissPairs(acceptPairs(draft, yes), no));
+                setPairOff(new Set());
+              }}
+            >
+              {t('pairs.confirm')}
+            </button>
+            <button class="btn small" onClick={() => setDraft(dismissPairs(draft, pairs.map((r) => r.id)))}>{t('pairs.notTransfers')}</button>
+          </div>
+        </section>
+      )}
+
       {incoming.length > 0 && (
         <section class="card missing-cats incoming-ask" role="status">
           <p><strong>{tn('incoming.question', incoming.length)}</strong></p>
@@ -406,6 +456,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                       <span class="muted small-text renamed">✎ {t('v.original', { text: r.originalDescription })}{r.descriptionRuleId ? ` · ${t('v.byRule')}` : ''}</span>
                     )}
                     <span class="muted small-text">{r.merchant}</span>
+                    {r.pairWith && <span class="badge pairb">🔗 {t(r.amount > 0 ? 'pairs.fromLine' : 'pairs.toLine', { name: accName(r.counterAccountId ?? null) })}</span>}
                     {r.possibleManualDuplicateId && (
                       <span class="badge warnb">{draft.duplicateScope === 'all' ? t('v.possibleDupAny') : t('v.possibleDup')}</span>
                     )}

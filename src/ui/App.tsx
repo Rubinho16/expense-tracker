@@ -11,6 +11,7 @@ import { BackupScreen } from './BackupScreen';
 import { DescriptionRulesScreen } from './DescriptionRulesScreen';
 import { BatchesScreen } from './BatchesScreen';
 import { AccountsScreen } from './AccountsScreen';
+import { PairsScreen } from './PairsScreen';
 
 function AnalysisScreen() {
   return (
@@ -64,6 +65,7 @@ export function App() {
   else if (route === '/desc-rules') screen = <DescriptionRulesScreen />;
   else if (route === '/batches') screen = <BatchesScreen />;
   else if (route === '/accounts') screen = <AccountsScreen />;
+  else if (route === '/pairs') screen = <PairsScreen />;
   else if (route === '/categories') screen = <CategoriesScreen />;
   else if (route === '/settings') screen = <SettingsScreen />;
   else if (inAnalysis) screen = <AnalysisScreen />;

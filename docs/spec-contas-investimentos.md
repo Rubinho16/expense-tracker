@@ -92,7 +92,7 @@ Transferir 500 € da conta pessoal para a conta partilhada não é gasto. Gasto
 | A ✅ | Tipo Investimento (formulário, lista, filtro, importação, Excel) e ver e mudar o tipo de cada transação | Um investimento registado ou importado não conta como despesa nem como receita |
 | B ✅ | Contas: criar, editar e apagar, conta em cada transação, conta no registo manual e na importação, filtro por conta, duplicados por conta | É possível importar o CSV da conta pessoal e o da partilhada para contas diferentes sem duplicados cruzados |
 | C ✅ | Partilha: `share` por conta e por transação, lista mostra a parte, entradas da conta partilhada como transferências | Importar a conta partilhada mostra 50% de cada despesa; as contribuições não contam |
-| D | Transferências: conta de destino, emparelhar as duas pontas, corretora nos investimentos | Uma transferência pessoal → partilhada importada nas duas contas conta uma vez e fica ligada |
+| D ✅ | Transferências: conta de destino, emparelhar as duas pontas, corretora nos investimentos | Uma transferência pessoal → partilhada importada nas duas contas conta uma vez e fica ligada |
 
 Cada fase termina com testes a passar, migração e backup compatíveis, e publicação.
 

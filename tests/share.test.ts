@@ -141,7 +141,7 @@ describe('Excel com a parte', () => {
   const L: XlsxLabels = {
     sheetTransactions: 'T', sheetSummary: 'R', sheetCategories: 'C', date: 'Data', description: 'D', merchant: 'M', category: 'Categoria',
     subcategory: 'Sub', type: 'Tipo', amount: 'Montante', currency: 'Moeda', amountEur: 'EUR', rate: 'Taxa', source: 'Origem', account: 'Conta',
-    share: 'Parte', myEur: 'A tua parte (EUR)',
+    share: 'Parte', myEur: 'A tua parte (EUR)', counterAccount: 'Outra conta',
     types: { expense: 'Despesa', income: 'Receita', investment: 'Inv', transfer: 'Transf' }, sources: { manual: 'Manual', csv: 'CSV' },
     noCategory: 'Sem categoria', expenses: 'Despesas', income: 'Receitas', investments: 'Investimento', investedNet: 'Investido', total: 'Total', note: 'n',
     catName: 'Nome', catParent: 'P', catIcon: 'I', catColor: 'Cor', catOrder: 'O', catCount: 'N',
@@ -153,9 +153,9 @@ describe('Excel com a parte', () => {
     const d = await collectBackupData();
     const sheets = (await readExcelFile(Buffer.from(await buildXlsx({ transactions: d.transactions, categories: d.categories, labels: L })) as never)) as { data: unknown[][] }[];
     const rows = sheets[0].data;
-    expect(rows[0].slice(-2)).toEqual(['Parte', 'A tua parte (EUR)']);
+    expect(rows[0].slice(-3)).toEqual(['Parte', 'A tua parte (EUR)', 'Outra conta']);
     const half = rows.find((r) => r[6] === -40)!;
-    expect(half.slice(-2)).toEqual([0.5, -20]);
+    expect(half.slice(-3, -1)).toEqual([0.5, -20]);
     const casa = sheets[1].data.find((r) => r[0] === 'Casa')!;
     expect(casa[casa.length - 1]).toBe(30); // 20 + 10
   });

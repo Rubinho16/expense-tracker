@@ -32,6 +32,7 @@ export function SettingsScreen() {
 
       <section class="card actions">
         <button class="btn" onClick={() => navigate('/accounts')}>🏦 {t('acc.title')}</button>
+        <button class="btn" onClick={() => navigate('/pairs')}>🔗 {t('pairs.title')}</button>
         <button class="btn" onClick={() => navigate('/categories')}>🏷️ {t('settings.categories')}</button>
         <button class="btn" onClick={() => navigate('/rules')}>🧠 {t('settings.rules')}</button>
         <button class="btn" onClick={() => navigate('/desc-rules')}>✏️ {t('settings.descRules')}</button>

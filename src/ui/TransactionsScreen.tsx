@@ -9,6 +9,7 @@ import { learnFromEdits } from '../import/accept';
 import { todayIso, addDays, now } from '../domain/clock';
 import { backupReminder } from '../export/reminder';
 import { myAmount, myBase } from '../domain/share';
+import { findPairCandidates } from '../domain/pairs';
 import { categoryLabel, treeOrder, withDescendants } from '../domain/categories';
 import { formatDay, formatMoney } from '../domain/money';
 import { bumpData, changeSettings, navigate, showToast, useApp } from './store';
@@ -39,14 +40,15 @@ function matches(tx: Transaction, label: string, q: string): boolean {
 }
 
 /** Etiqueta do tipo na lista (as despesas não têm: são o caso normal). */
-function typeTag(tx: Transaction): string {
+function typeTag(tx: Transaction, accById?: Map<string, Account>): string {
+  const other = tx.counterAccountId ? accById?.get(tx.counterAccountId)?.name : undefined;
   if (tx.type === 'income') return t('type.income');
-  if (tx.type === 'transfer') return `↔ ${t('type.transfer')}`;
-  if (tx.type === 'investment') return `📈 ${t('type.investment')}`;
+  if (tx.type === 'transfer') return `↔ ${t('type.transfer')}` + (other ? ` · ${t(tx.amount < 0 ? 'counter.to' : 'counter.from', { name: other })}` : '') + (tx.transferPairId ? ' 🔗' : '');
+  if (tx.type === 'investment') return `📈 ${t('type.investment')}` + (other ? ` · ${other}` : '');
   return tx.amount > 0 ? t('tx.refund') : '';
 }
 
-function Row(props: { tx: Transaction; cat?: Category; label: string; account?: Account; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {
+function Row(props: { tx: Transaction; cat?: Category; label: string; account?: Account; accById?: Map<string, Account>; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {
   const { tx, cat, selecting, checked } = props;
   const lang = getLanguage();
   const title = tx.description || props.label || t('common.noCategory');
@@ -66,10 +68,10 @@ function Row(props: { tx: Transaction; cat?: Category; label: string; account?: 
         <span class="dot" style={{ background: cat?.color ?? '#94a3b8' }}>{cat?.icon ?? '•'}</span>
         <span class="tx-main">
           <span class="tx-title">{title}</span>
-          {(tx.description || typeTag(tx) || props.account) && (
+          {(tx.description || typeTag(tx, props.accById) || props.account) && (
             <span class="muted small-text">
               {tx.description ? props.label || (usesCategory(tx.type) ? t('common.noCategory') : '') : ''}
-              {typeTag(tx) && <span class={`type-tag t-${tx.type}`}>{typeTag(tx)}</span>}
+              {typeTag(tx, props.accById) && <span class={`type-tag t-${tx.type}`}>{typeTag(tx, props.accById)}</span>}
               {props.account && <span class="acc-tag" title={props.account.name}>{props.account.icon} {props.account.name}</span>}
             </span>
           )}
@@ -142,6 +144,7 @@ export function TransactionsScreen() {
     [all, query, catById, showUncat, activeCat, activeIds, typeFilter, activeAcc],
   );
   const reminder = useMemo(() => backupReminder(settings, all ?? [], now()), [settings, all]);
+  const pairCount = useMemo(() => (accounts.length > 1 && all ? findPairCandidates(all, accounts).length : 0), [all, accounts]);
   const shown = filtered.slice(0, limit);
   orderedRef.current = shown.map((tx) => tx.id);
   const filtering = showUncat || !!activeCat || !!typeFilter || !!activeAcc || !!query.trim();
@@ -296,6 +299,13 @@ export function TransactionsScreen() {
         </section>
       )}
 
+      {pairCount > 0 && !selecting && (
+        <section class="card pairs-banner" role="status">
+          <span>🔗 {tn('pairs.banner', pairCount)}</span>
+          <button class="btn small primary" onClick={() => navigate('/pairs')}>{t('pairs.review')}</button>
+        </section>
+      )}
+
       {reminder && (
         <section class="card reminder" role="status">
           <span>{reminder.never ? t('backup.bannerNever') : t('backup.bannerDays', { n: reminder.days })}</span>
@@ -398,6 +408,7 @@ export function TransactionsScreen() {
                 cat={tx.categoryId ? catById.get(tx.categoryId) : undefined}
                 label={categoryLabel(catById, tx.categoryId)}
                 account={tx.accountId ? accById.get(tx.accountId) : undefined}
+                accById={accById}
                 selecting={selecting}
                 checked={selected.has(tx.id)}
                 onToggle={() => toggle(tx.id)}
@@ -442,6 +453,7 @@ export function TransactionsScreen() {
             <button class="btn" onClick={() => navigate('/desc-rules')}>✏️ {t('settings.descRules')}</button>
             <button class="btn" onClick={() => navigate('/categories')}>🏷️ {t('settings.categories')}</button>
             <button class="btn" onClick={() => navigate('/accounts')}>🏦 {t('acc.title')}</button>
+            <button class="btn" onClick={() => navigate('/pairs')}>🔗 {t('pairs.title')}</button>
           </div>
         </Sheet>
       )}

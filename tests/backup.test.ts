@@ -15,7 +15,7 @@ import { backupFileName, canShareFiles, shareOrDownload, xlsxFileName } from '..
 const L: XlsxLabels = {
   sheetTransactions: 'Transações', sheetSummary: 'Resumo', sheetCategories: 'Categorias',
   date: 'Data', description: 'Descrição', merchant: 'Comerciante', category: 'Categoria', subcategory: 'Subcategoria', type: 'Tipo', amount: 'Montante',
-  currency: 'Moeda', amountEur: 'Montante EUR', rate: 'Taxa', source: 'Origem', account: 'Conta', share: 'Parte', myEur: 'A tua parte (EUR)',
+  currency: 'Moeda', amountEur: 'Montante EUR', rate: 'Taxa', source: 'Origem', account: 'Conta', share: 'Parte', myEur: 'A tua parte (EUR)', counterAccount: 'Outra conta',
   types: { expense: 'Despesa', income: 'Receita', investment: 'Investimento', transfer: 'Transferência' }, sources: { manual: 'Manual', csv: 'CSV' },
   noCategory: 'Sem categoria', expenses: 'Despesas (EUR)', income: 'Receitas (EUR)', investments: 'Investimento (EUR)', investedNet: 'Investido', total: 'Total', note: 'nota',
   catName: 'Nome', catParent: 'Categoria principal', catIcon: 'Ícone', catColor: 'Cor', catOrder: 'Ordem', catCount: 'Transações',
@@ -59,7 +59,7 @@ describe('Excel (XLSX)', () => {
     expect(sheets.map((s: { sheet: string }) => s.sheet)).toEqual(['Transações', 'Resumo', 'Categorias']);
 
     const rows = (sheets[0] as { data: unknown[][] }).data;
-    expect(rows[0]).toEqual(['Data', 'Descrição', 'Comerciante', 'Categoria', 'Subcategoria', 'Tipo', 'Montante', 'Moeda', 'Montante EUR', 'Taxa', 'Origem', 'Conta', 'Parte', 'A tua parte (EUR)']);
+    expect(rows[0]).toEqual(['Data', 'Descrição', 'Comerciante', 'Categoria', 'Subcategoria', 'Tipo', 'Montante', 'Moeda', 'Montante EUR', 'Taxa', 'Origem', 'Conta', 'Parte', 'A tua parte (EUR)', 'Outra conta']);
     expect(rows.length).toBe(1 + data.transactions.length);
     const first = rows[1];
     expect(first[0]).toBeInstanceOf(Date);

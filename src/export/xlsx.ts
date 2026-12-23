@@ -26,6 +26,7 @@ export interface XlsxLabels {
   account: string;
   share: string;
   myEur: string;
+  counterAccount: string;
   types: { expense: string; income: string; investment: string; transfer: string };
   sources: { manual: string; csv: string };
   noCategory: string;
@@ -119,7 +120,7 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
   // Folha 1: Transações (datas e montantes como valores reais; cabeçalho fixo e filtros ativos)
   const sorted = [...transactions].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   const txData: Cell[][] = [
-    [L.date, L.description, L.merchant, L.category, L.subcategory, L.type, L.amount, L.currency, L.amountEur, L.rate, L.source, L.account, L.share, L.myEur].map(head),
+    [L.date, L.description, L.merchant, L.category, L.subcategory, L.type, L.amount, L.currency, L.amountEur, L.rate, L.source, L.account, L.share, L.myEur, L.counterAccount].map(head),
     ...sorted.map((t): Cell[] => [
       { value: isoToExcelDate(t.date), format: DATE },
       t.description,
@@ -135,6 +136,7 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
       t.accountId ? (accName.get(t.accountId) ?? '') : '',
       { value: shareOf(t), format: '0%' },
       money(myBase(t)),
+      t.counterAccountId ? (accName.get(t.counterAccountId) ?? '') : '',
     ]),
   ];
 
@@ -181,9 +183,9 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
     {
       sheet: L.sheetTransactions,
       data: txData as never,
-      columns: widths(12, 34, 24, 18, 18, 14, 14, 9, 14, 10, 10, 18, 8, 14),
+      columns: widths(12, 34, 24, 18, 18, 14, 14, 9, 14, 10, 10, 18, 8, 14, 18),
       stickyRowsCount: 1,
-      autoFilter: filterRange(txData, 14),
+      autoFilter: filterRange(txData, 15),
     },
     { sheet: L.sheetSummary, data: summaryData as never, columns: widths(24, ...months.map(() => 13), 14), stickyRowsCount: 0 },
     { sheet: L.sheetCategories, data: catData as never, columns: widths(24, 22, 8, 10, 8, 13), stickyRowsCount: 1, autoFilter: filterRange(catData, 6) },

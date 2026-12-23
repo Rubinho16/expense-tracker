@@ -6,7 +6,9 @@ import {
   categoryUsageCounts,
   deleteTransaction,
   getTransaction,
+  getTransferPartner,
   restoreTransaction,
+  unlinkTransfer,
   updateTransaction,
 } from '../data/repository';
 import { addDays, todayIso } from '../domain/clock';
@@ -51,6 +53,8 @@ export function TransactionForm(props: { editId?: string }) {
   const [accountId, setAccountId] = useState<string | null>(() => (props.editId ? null : defaultAccount()));
   const shareOfAccount = (id: string | null) => (id ? (accounts.find((a) => a.id === id)?.share ?? 1) : 1);
   const [share, setShare] = useState<number>(() => (props.editId ? 1 : shareOfAccount(defaultAccount())));
+  const [counterAccountId, setCounterAccountId] = useState<string | null>(null);
+  const [partner, setPartner] = useState<Transaction | null>(null);
   // Mudar de conta passa a parte da conta nova.
   const pickAccount = (id: string | null) => {
     setAccountId(id);
@@ -80,6 +84,8 @@ export function TransactionForm(props: { editId?: string }) {
       setType(tx.type);
       setAccountId(tx.accountId ?? null);
       setShare(tx.share ?? 1);
+      setCounterAccountId(tx.counterAccountId ?? null);
+      void getTransferPartner(tx).then((p) => setPartner(p ?? null));
       setDescription(tx.description);
     });
   }, [props.editId]);
@@ -100,7 +106,7 @@ export function TransactionForm(props: { editId?: string }) {
     setErrors(errs);
     if (errs.length) return null;
     const quote = await getQuote(currency, date);
-    return { input: { amountAbs: amount!, currency, date, categoryId: usesCategory(type) ? categoryId : null, description, type, accountId, share }, quote };
+    return { input: { amountAbs: amount!, currency, date, categoryId: usesCategory(type) ? categoryId : null, description, type, accountId, share, counterAccountId: usesCategory(type) ? null : counterAccountId }, quote };
   };
 
   const save = async (another: boolean) => {
@@ -234,6 +240,34 @@ export function TransactionForm(props: { editId?: string }) {
             ))}
           </div>
         </div>
+
+        {!usesCategory(type) && accounts.length > 0 && (
+          <div class="counter-box">
+            <div class="label">{type === 'investment' ? t('counter.broker') : t('counter.other')}</div>
+            <AccountPicker
+              accounts={[...accounts].filter((a) => a.id !== accountId).sort((a, b) => Number(b.isInvestment && type === 'investment') - Number(a.isInvestment && type === 'investment'))}
+              value={counterAccountId}
+              onChange={setCounterAccountId}
+            />
+            {partner && (
+              <p class="muted small-text pair-info">
+                🔗 {t('counter.linked', { desc: partner.description || '—', date: partner.date })}{' '}
+                <button
+                  type="button"
+                  class="link-btn"
+                  onClick={async () => {
+                    await unlinkTransfer(orig!.id);
+                    setPartner(null);
+                    bumpData();
+                    showToast(t('counter.unlinked'));
+                  }}
+                >
+                  {t('counter.unlink')}
+                </button>
+              </p>
+            )}
+          </div>
+        )}
 
         <div>
           <div class="label">{t('form.date')}</div>

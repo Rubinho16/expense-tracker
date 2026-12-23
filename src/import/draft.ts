@@ -1,6 +1,7 @@
 import { usesCategory, type DraftRow, type ImportDraft, type ImportProfile, type Language, type Transaction } from '../data/types';
 import { findExistingHashes, hashesInOtherAccounts, listAccounts, listCategories, listDescriptionRules, listManualTransactions, listRules, listTransactions } from '../data/repository';
 import { categoryLabel, resolveCategoryName } from '../domain/categories';
+import { findPartner, pairableAccountIds } from '../domain/pairs';
 import { classify, typeHint } from '../domain/classify';
 import { nowIso, todayIso } from '../domain/clock';
 import { convertToBase, getQuote } from '../domain/fx';
@@ -174,6 +175,22 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
           hash: feeHash,
         }),
       );
+    }
+  }
+
+  // Transferências entre contas: procura a outra ponta já registada noutra conta.
+  const accounts = await listAccounts();
+  const pairable = pairableAccountIds(accounts);
+  if (accountId && pairable.has(accountId)) {
+    const candidates = (await listTransactions()).filter((t) => t.accountId && pairable.has(t.accountId) && t.accountId !== accountId && !t.transferPairId && t.type !== 'investment');
+    const taken = new Set<string>();
+    for (const r of rows) {
+      if (r.isFee || r.origin !== 'ok' || r.typeRawUnknown || r.type === 'investment') continue;
+      const partner = findPartner(r, accountId, candidates, taken);
+      if (partner) {
+        taken.add(partner.id);
+        r.pairSuggestion = { txId: partner.id, accountId: partner.accountId as string };
+      }
     }
   }
 

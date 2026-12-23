@@ -3,6 +3,7 @@ import { newId } from '../data/repository';
 import type { DraftRow, ImportDraft, Transaction, TxType } from '../data/types';
 import { nowIso } from '../domain/clock';
 import { learn } from '../domain/learning';
+import { retypePatch } from '../domain/manualTx';
 import { needsCategory } from './draftOps';
 
 /** Uma linha pode ser validada se está incluída e já tem categoria (ou é uma transferência). */
@@ -33,6 +34,7 @@ export async function commitRows(draft: ImportDraft, ids: string[], reasonText: 
 
   return db.transaction('rw', [db.transactions, db.batches, db.profiles, db.rules, db.drafts], async () => {
     const now = nowIso();
+    const learnExtra: { merchant: string | null; categoryId: null; type: 'transfer'; typeTouched: boolean }[] = [];
 
     // Segurança: volta a verificar duplicados dentro da transação (por exemplo, duas janelas abertas).
     const accountId = draft.accountId ?? null;
@@ -75,6 +77,17 @@ export async function commitRows(draft: ImportDraft, ids: string[], reasonText: 
       createdAt: now,
       updatedAt: now,
     }));
+    // Transferências confirmadas: liga as duas pontas (a que já existia passa também a transferência).
+    for (let i = 0; i < toSave.length; i++) {
+      const r = toSave[i];
+      if (!r.pairWith) continue;
+      const other = await db.transactions.get(r.pairWith);
+      if (!other || other.transferPairId) continue;
+      const pairId = newId();
+      txs[i] = { ...txs[i], transferPairId: pairId, counterAccountId: other.accountId ?? null };
+      await db.transactions.put({ ...other, ...(retypePatch(other, 'transfer') ?? {}), counterAccountId: accountId, transferPairId: pairId, updatedAt: now });
+      learnExtra.push({ merchant: other.merchant, categoryId: null, type: 'transfer', typeTouched: true });
+    }
     await db.transactions.bulkAdd(txs);
 
     const prev = await db.batches.get(batchId);
@@ -95,7 +108,7 @@ export async function commitRows(draft: ImportDraft, ids: string[], reasonText: 
     await db.profiles.put({ ...draft.profile, lastAccountId: accountId, updatedAt: now });
 
     const learned = learn(
-      toSave.map((r) => ({ merchant: r.merchant, categoryId: r.categoryId, type: r.type, typeTouched: r.typeTouched, typeForced: r.typeForced })),
+      [...toSave.map((r) => ({ merchant: r.merchant, categoryId: r.categoryId, type: r.type, typeTouched: r.typeTouched, typeForced: r.typeForced })), ...learnExtra],
       await db.rules.toArray(),
       now,
       newId,

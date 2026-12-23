@@ -32,6 +32,7 @@ export function AccountForm(props: { initial?: Account; withoutAccount: number; 
   const [share, setShare] = useState(init?.share ?? 1);
   const [incomingAs, setIncomingAs] = useState<Acc['incomingAs']>(init?.incomingAs ?? 'income');
   const [applyExisting, setApplyExisting] = useState(false);
+  const [isInvestment, setIsInvestment] = useState(init?.isInvestment ?? false);
   // Ao criar uma conta, oferece-se para pôr nela as transações que ainda não têm conta.
   const [adopt, setAdopt] = useState(true);
   const [error, setError] = useState('');
@@ -39,7 +40,7 @@ export function AccountForm(props: { initial?: Account; withoutAccount: number; 
   const save = async (e: Event) => {
     e.preventDefault();
     try {
-      const data = { name, icon, color, currency, share, incomingAs };
+      const data = { name, icon, color, currency, share, incomingAs, isInvestment };
       const saved = init ? await updateAccount(init.id, data) : await createAccount(data);
       // Mudar a percentagem só altera as transações antigas se o utilizador pedir.
       if (init && applyExisting && share !== init.share) {
@@ -101,6 +102,13 @@ export function AccountForm(props: { initial?: Account; withoutAccount: number; 
             <option value="ask">{t('incoming.ask')}</option>
           </select>
           <span class="muted small-text block">{t('incoming.hint')}</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" checked={isInvestment} onChange={(e) => setIsInvestment(e.currentTarget.checked)} />
+          <span>
+            {t('acc.isInvestment')}
+            <span class="muted small-text block">{t('acc.isInvestmentHint')}</span>
+          </span>
         </label>
         {!init && props.withoutAccount > 0 && (
           <label class="switch">

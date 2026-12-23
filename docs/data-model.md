@@ -44,6 +44,7 @@ Esquema atual: **versão 5** (`SCHEMA_VERSION`).
 | accountId | string \| null (opcional) | Conta. null ou ausente = sem conta |
 | share | number (opcional, 0 a 1) | Parte do utilizador. Ausente = 1. Só se aplica a despesas e receitas |
 | counterAccountId | string \| null (opcional) | A outra conta numa transferência (origem de uma entrada) ou investimento |
+| transferPairId | string \| null (opcional) | Id comum às duas pontas de uma transferência ligada. Apagar uma ponta desliga a outra |
 | date | string | `YYYY-MM-DD`. No CSV Revolut é a data de `Started Date` (nunca `Completed Date`, que muda despesas de mês) |
 | completedDate | string \| null (opcional) | Só CSV: data de conclusão no banco. Nunca usar para agrupar por mês |
 | amount | number | Moeda original, com sinal |
@@ -67,7 +68,8 @@ Esquema atual: **versão 5** (`SCHEMA_VERSION`).
 - Só existem as contas que o utilizador cria (a app não cria contas sozinha). Nomes únicos, sem distinguir maiúsculas.
 - `share`: parte do utilizador (0 a 1). Ao importar ou registar, a transação recebe a parte da conta; mudar a parte da conta só altera as transações antigas se o utilizador pedir.
 - `incomingAs`: o que é o dinheiro que entra (`income`, `transfer`, ou `ask` = perguntar na importação).
-- `isInvestment`: usado na Fase D.
+- `isInvestment`: conta de corretora. Aparece primeiro como destino de um investimento e fica fora do emparelhamento de transferências (os investimentos têm uma só ponta).
+- Emparelhamento (`src/domain/pairs.ts`): montantes opostos, mesma moeda, contas diferentes, datas a ±2 dias; cada transação entra num só par.
 - Apagar uma conta: as transações vão para outra conta, ficam sem conta, ou são apagadas (escolha do utilizador).
 - Para filtrar: `listTransactions({ accountIds: [id, null] })` (null = sem conta).
 
