@@ -64,3 +64,19 @@ export function makeEditPatch(orig: Transaction, i: ManualInput, q: FxQuote): Pa
   }
   return patch;
 }
+
+/**
+ * Mudar só o tipo (mudança em lote): acerta o sinal como no formulário. Devolve null se o tipo já é esse.
+ * Despesa = saída, receita = entrada; transferência e investimento mantêm o sentido e ficam sem categoria.
+ */
+export function retypePatch(tx: Transaction, type: TxType): Partial<Transaction> | null {
+  if (tx.type === type) return null;
+  const sign = usesCategory(type) ? signFor(type) : tx.amount >= 0 ? 1 : -1;
+  return {
+    type,
+    amount: sign * Math.abs(tx.amount),
+    amountBase: sign * Math.abs(tx.amountBase),
+    categoryId: usesCategory(type) ? tx.categoryId : null,
+    classification: tx.classification ? { ...tx.classification, userCorrected: true } : tx.classification,
+  };
+}

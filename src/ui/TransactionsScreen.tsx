@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, getLanguage } from '../i18n';
-import { usesCategory, type Category, type ImportDraft, type Transaction, type TxType } from '../data/types';
+import { TX_TYPES, usesCategory, type Category, type ImportDraft, type Transaction, type TxType } from '../data/types';
 import {
   categoryUsageCounts, deleteDraft, deleteTransactions, getDraft, listRules, listTransactions, replaceRules, restoreTransactions,
-  setTransactionsCategory,
+  setTransactionsCategory, setTransactionsType,
 } from '../data/repository';
 import { learnFromEdits } from '../import/accept';
 import { todayIso, addDays, now } from '../domain/clock';
@@ -99,6 +99,7 @@ export function TransactionsScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [categorySheet, setCategorySheet] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [typeSheet, setTypeSheet] = useState(false);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
   const [hintSeen, setHintSeen] = useState(() => localStorage.getItem('tx-select-hint') === '1');
   const listRef = useRef<HTMLDivElement>(null);
@@ -175,6 +176,7 @@ export function TransactionsScreen() {
     setSelected(new Set());
     setConfirmDelete(false);
     setCategorySheet(false);
+    setTypeSheet(false);
   };
 
   const openCategorySheet = () => {
@@ -192,6 +194,25 @@ export function TransactionsScreen() {
     if (before.length) {
       showToast(
         t('tx.categoryChanged', { n: before.length }),
+        { label: t('common.undo'), run: () => void restoreTransactions(before).then(() => replaceRules(rulesBefore)).then(bumpData) },
+        8000,
+      );
+    }
+    exitSelecting();
+  };
+
+  const changeType = async (type: TxType) => {
+    const rulesBefore = await listRules();
+    const before = await setTransactionsType(selIds, type);
+    // As importadas ensinam o tipo (e a categoria, se continuar a ter) ao comerciante.
+    await learnFromEdits(
+      before.filter((tx) => tx.source === 'csv').map((tx) => ({ merchant: tx.merchant, categoryId: usesCategory(type) ? tx.categoryId : null, type })),
+    );
+    bumpData();
+    setTypeSheet(false);
+    if (before.length) {
+      showToast(
+        t('tx.typeChanged', { n: before.length }),
         { label: t('common.undo'), run: () => void restoreTransactions(before).then(() => replaceRules(rulesBefore)).then(bumpData) },
         8000,
       );
@@ -357,6 +378,7 @@ export function TransactionsScreen() {
           </button>
           <button class="btn small" disabled={selIds.length === 0} onClick={() => setSelected(new Set())}>{t('tx.clearSelection')}</button>
           <button class="btn small" disabled={selIds.length === 0} onClick={openCategorySheet}>🏷️ {t('tx.changeCategory')}</button>
+          <button class="btn small" disabled={selIds.length === 0} onClick={() => setTypeSheet(true)}>↕ {t('tx.changeType')}</button>
           <button class="btn small danger" disabled={selIds.length === 0} onClick={() => setConfirmDelete(true)}>
             {t('tx.deleteSelected', { n: selIds.length })}
           </button>
@@ -371,6 +393,21 @@ export function TransactionsScreen() {
             <button class="btn" onClick={() => navigate('/rules')}>🧠 {t('settings.rules')}</button>
             <button class="btn" onClick={() => navigate('/desc-rules')}>✏️ {t('settings.descRules')}</button>
             <button class="btn" onClick={() => navigate('/categories')}>🏷️ {t('settings.categories')}</button>
+          </div>
+        </Sheet>
+      )}
+
+      {typeSheet && (
+        <Sheet title={t('tx.typeSheetTitle', { n: selIds.length })} onClose={() => setTypeSheet(false)}>
+          <div class="form">
+            <div class="seg type-seg" role="group">
+              {TX_TYPES.map((ty) => (
+                <button key={ty} class="btn" onClick={() => void changeType(ty)}>
+                  {t(`type.${ty}` as const)}
+                </button>
+              ))}
+            </div>
+            <p class="muted small-text">{t('tx.typeChangeHint')}</p>
           </div>
         </Sheet>
       )}

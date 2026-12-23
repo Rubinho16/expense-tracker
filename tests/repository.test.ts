@@ -10,6 +10,7 @@ import {
   replaceRules,
   restoreTransactions,
   setTransactionsCategory,
+  setTransactionsType,
   getSettings,
   listCategories,
   listTransactions,
@@ -164,5 +165,26 @@ describe('operações em lote', () => {
     await db.rules.bulkPut([r('1', 'A'), r('2', 'B')]);
     await replaceRules([r('3', 'C')]);
     expect((await db.rules.toArray()).map((x) => x.merchant)).toEqual(['C']);
+  });
+});
+
+describe('mudar o tipo em lote', () => {
+  it('acerta o sinal, tira a categoria a transferências/investimentos e devolve só as que mudaram', async () => {
+    const c = await createCategory({ name: 'C' });
+    const exp = await addTransaction(tx({ amount: -30, amountBase: -30, categoryId: c.id }));
+    const inc = await addTransaction(tx({ amount: 1500, amountBase: 1500, type: 'income', categoryId: c.id }));
+    const already = await addTransaction(tx({ amount: 20, amountBase: 20, type: 'income' }));
+
+    let before = await setTransactionsType([exp.id, inc.id, already.id], 'income');
+    expect(before.map((t) => t.id).sort()).toEqual([exp.id]);
+    expect(await getTransaction(exp.id)).toMatchObject({ type: 'income', amount: 30, amountBase: 30, categoryId: c.id });
+
+    before = await setTransactionsType([exp.id, inc.id], 'investment');
+    expect(await getTransaction(inc.id)).toMatchObject({ type: 'investment', amount: 1500, categoryId: null }); // mantém o sentido
+    before = await setTransactionsType([inc.id], 'expense');
+    expect(await getTransaction(inc.id)).toMatchObject({ type: 'expense', amount: -1500 });
+
+    await restoreTransactions(before);
+    expect(await getTransaction(inc.id)).toMatchObject({ type: 'investment', amount: 1500 });
   });
 });

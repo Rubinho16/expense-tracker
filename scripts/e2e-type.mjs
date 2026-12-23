@@ -69,6 +69,24 @@ await page.selectOption('.type-filter', '');
 await page.fill('input.search', 'transferência');
 ok((await page.locator('.tx-row').count()) === 1, 'a pesquisa também encontra pelo tipo');
 
+// 5. Mudar o tipo de várias de uma vez
+await page.fill('input.search', '');
+await page.selectOption('.type-filter', 'expense');
+await page.click('button[aria-label="Selecionar várias"]');
+await page.click('.selbar button:has-text("Selecionar todas (2)")');
+await page.click('.selbar button:has-text("Tipo")');
+await page.click('.sheet button:has-text("Investimento")');
+await page.waitForSelector('.toast:has-text("Tipo alterado em 2 transações")');
+await page.selectOption('.type-filter', 'investment');
+await page.waitForFunction(() => document.querySelectorAll('.tx-row').length === 3, null, { timeout: 5000 }).catch(() => {});
+ok((await page.locator('.tx-row').count()) === 3, 'em lote: as 2 despesas passaram a Investimento (3 no filtro)');
+const compras = (await page.locator('.tx-row:has-text("Compras")').innerText()).replace(/\s+/g, ' ');
+ok(compras.includes('-12,50') && compras.includes('Investimento') && !compras.includes('Supermercado'), 'mantém a saída (-12,50) e fica sem categoria: ' + compras);
+await page.click('.toast button:has-text("Desfazer")');
+await page.selectOption('.type-filter', 'expense');
+await page.waitForFunction(() => document.querySelectorAll('.tx-row').length === 2, null, { timeout: 5000 }).catch(() => {});
+ok((await page.locator('.tx-row').count()) === 2 && (await page.locator('.tx-row:has-text("Compras")').innerText()).includes('Supermercado'), 'Desfazer repõe o tipo e a categoria');
+
 await browser.close();
 if (problems.length) {
   console.log('\nPROBLEMAS:\n' + problems.join('\n'));

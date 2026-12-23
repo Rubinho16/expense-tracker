@@ -5,6 +5,7 @@
 import { db } from './db';
 import { nowIso } from '../domain/clock';
 import { descKey } from '../domain/descriptionRules';
+import { retypePatch } from '../domain/manualTx';
 import {
   SCHEMA_VERSION,
   type Category,
@@ -98,6 +99,23 @@ export async function setTransactionsCategory(ids: string[], categoryId: string 
         updatedAt: ts,
         classification: tx.classification ? { ...tx.classification, userCorrected: true } : tx.classification,
       });
+    }
+    return before;
+  });
+}
+
+/** Muda o tipo de várias transações (atómico). Devolve as versões anteriores das que mudaram (para "Desfazer"). */
+export async function setTransactionsType(ids: string[], type: TxType): Promise<Transaction[]> {
+  return db.transaction('rw', db.transactions, async () => {
+    const found = await db.transactions.bulkGet(ids);
+    const ts = nowIso();
+    const before: Transaction[] = [];
+    for (const tx of found) {
+      if (!tx) continue;
+      const patch = retypePatch(tx, type);
+      if (!patch) continue;
+      before.push(tx);
+      await db.transactions.put({ ...tx, ...patch, updatedAt: ts });
     }
     return before;
   });

@@ -56,6 +56,10 @@ export const enTpl: Record<keyof typeof ptTpl, string> = {
   'type.investment': 'Investment',
   'x.investments': 'Investment (EUR)',
   'x.investedNet': 'Invested (contributions − withdrawals)',
+  'tx.changeType': 'Type',
+  'tx.typeSheetTitle': 'Change the type of {n} transactions',
+  'tx.typeChanged': 'Type changed on {n} transactions',
+  'tx.typeChangeHint': 'The sign of the amount is adjusted: expenses go out, income comes in, transfers and investments keep their direction. Transfers and investments have no category.',
   'mapping.col.category': 'Category',
   'mapping.col.subcategory': 'Subcategory',
 };

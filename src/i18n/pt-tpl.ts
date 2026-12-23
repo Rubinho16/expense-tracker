@@ -54,6 +54,10 @@ export const ptTpl = {
   'type.investment': 'Investimento',
   'x.investments': 'Investimento (EUR)',
   'x.investedNet': 'Investido (contribuições − resgates)',
+  'tx.changeType': 'Tipo',
+  'tx.typeSheetTitle': 'Mudar o tipo de {n} transações',
+  'tx.typeChanged': 'Tipo alterado em {n} transações',
+  'tx.typeChangeHint': 'O sinal do montante acerta-se: despesas saem, receitas entram, transferências e investimentos mantêm o sentido. Transferências e investimentos ficam sem categoria.',
   'mapping.col.category': 'Categoria',
   'mapping.col.subcategory': 'Subcategoria',
 } as const;
