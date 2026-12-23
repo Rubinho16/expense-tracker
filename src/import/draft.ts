@@ -1,4 +1,4 @@
-import type { DraftRow, ImportDraft, ImportProfile, Language, Transaction } from '../data/types';
+import { usesCategory, type DraftRow, type ImportDraft, type ImportProfile, type Language, type Transaction } from '../data/types';
 import { findExistingHashes, listCategories, listDescriptionRules, listManualTransactions, listRules, listTransactions } from '../data/repository';
 import { categoryLabel, resolveCategoryName } from '../domain/categories';
 import { classify, typeHint } from '../domain/classify';
@@ -83,14 +83,14 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
     let c = classify({ merchant: o.merchant, amount: o.amount, hint }, rules);
     // Tipo indicado no ficheiro (modo 'app').
     const explicit = o.isFee ? null : (p.typeExplicit ?? null);
-    if (explicit === 'transfer') {
-      c = { type: 'transfer', typeForced: true, categoryId: null, confidence: 0.9, level: 'high', reason: { key: 'reason.typeOnly', params: { type: p.typeRaw ?? 'Transfer' } } };
+    if (explicit && !usesCategory(explicit)) {
+      c = { type: explicit, typeForced: true, categoryId: null, confidence: 0.9, level: 'high', reason: { key: 'reason.typeOnly', params: { type: p.typeRaw ?? explicit } } };
     } else if (explicit) {
       c = { ...c, type: explicit };
     }
     // Categoria indicada no ficheiro.
     let fileCategory: DraftRow['fileCategory'];
-    if (!o.isFee && explicit !== 'transfer') {
+    if (!o.isFee && (!explicit || usesCategory(explicit))) {
       const r = resolveCategoryName(categories, p.categoryName, p.subcategoryName);
       if (r && 'id' in r) {
         c = { ...c, categoryId: r.id, confidence: 1, level: 'high', reason: { key: 'reason.fromFile', params: { name: categoryLabel(catById, r.id) } } };

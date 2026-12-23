@@ -16,8 +16,8 @@ const L: XlsxLabels = {
   sheetTransactions: 'Transações', sheetSummary: 'Resumo', sheetCategories: 'Categorias',
   date: 'Data', description: 'Descrição', merchant: 'Comerciante', category: 'Categoria', subcategory: 'Subcategoria', type: 'Tipo', amount: 'Montante',
   currency: 'Moeda', amountEur: 'Montante EUR', rate: 'Taxa', source: 'Origem',
-  types: { expense: 'Despesa', income: 'Receita', transfer: 'Transferência' }, sources: { manual: 'Manual', csv: 'CSV' },
-  noCategory: 'Sem categoria', expenses: 'Despesas (EUR)', income: 'Receitas (EUR)', total: 'Total', note: 'nota',
+  types: { expense: 'Despesa', income: 'Receita', investment: 'Investimento', transfer: 'Transferência' }, sources: { manual: 'Manual', csv: 'CSV' },
+  noCategory: 'Sem categoria', expenses: 'Despesas (EUR)', income: 'Receitas (EUR)', investments: 'Investimento (EUR)', investedNet: 'Investido', total: 'Total', note: 'nota',
   catName: 'Nome', catParent: 'Categoria principal', catIcon: 'Ícone', catColor: 'Cor', catOrder: 'Ordem', catCount: 'Transações',
 };
 
@@ -95,6 +95,18 @@ describe('Excel (XLSX)', () => {
     const months = summary.data[1].slice(1, -1) as string[];
     expect(months).toEqual(['2026-10', '2026-11']);
     expect((expenses[1] as number) + (expenses[2] as number)).toBeCloseTo(80.21, 2);
+  });
+
+  it('o Resumo tem um bloco de investimento (contribuições menos resgates), à parte das despesas', async () => {
+    await addTransaction(mk({ date: '2026-11-03', amount: -300, type: 'investment', description: 'ETF' }));
+    await addTransaction(mk({ date: '2026-11-20', amount: 50, type: 'investment', description: 'Resgate' }));
+    await addTransaction(mk({ date: '2026-11-04', amount: -10, categoryId: (await createCategory({ name: 'X' })).id }));
+    const { transactions, categories } = await collectBackupData();
+    const summary = (await readExcelFile(Buffer.from(await buildXlsx({ transactions, categories, labels: L })) as never))[1] as { data: (string | number | null)[][] };
+    const inv = summary.data.find((r) => r[0] === 'Investido')!;
+    expect(inv[inv.length - 1]).toBe(250);
+    const totals = summary.data.filter((r) => r[0] === 'Total');
+    expect(totals[0][totals[0].length - 1]).toBe(10); // despesas: só os 10 €
   });
 
   it('isoToExcelDate usa meia-noite UTC', () => {

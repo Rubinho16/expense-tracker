@@ -62,9 +62,12 @@ export function findProfile(headers: string[], saved: ImportProfile[]): ImportPr
 }
 
 /** Tipo genérico (modo 'app'): português e inglês, sem distinguir maiúsculas nem acentos. */
-export function appTypeOf(raw: string): TxType | 'refund' | null {
+export function appTypeOf(raw: string): TxType | 'refund' | 'divest' | null {
   const k = noAccents(raw).trim().toLowerCase();
   if (!k) return null;
+  // Investimentos: primeiro os resgates (dinheiro que volta da corretora), depois as contribuições.
+  if (/^(resgate|desinvest|divest|venda de (acoes|etf)|investment withdrawal|levantamento de investimento)/.test(k)) return 'divest';
+  if (/^(invest|etf|acoes|accoes|stock|shares|crypto|cripto|bitcoin|corretora|broker|brokerage)/.test(k)) return 'investment';
   if (/^(despesa|gasto|expense|outcome|outgo|outflow|spend|cost|debito|debit|saida|pagamento|payment|compra|purchase|levantamento|withdraw)/.test(k)) return 'expense';
   if (/^(reembolso|devolucao|refund|cashback)/.test(k)) return 'refund';
   if (/^(receita|rendimento|income|inflow|incoming|earning|revenue|salario|salary|credito|credit|entrada|deposit|deposito)/.test(k)) return 'income';
@@ -243,6 +246,12 @@ export function parseRows(table: RawTable, profile: ImportProfile): ParseResult 
       } else if (k === 'income') {
         amount = Math.abs(amount);
         typeExplicit = 'income';
+      } else if (k === 'investment') {
+        amount = -Math.abs(amount);
+        typeExplicit = 'investment';
+      } else if (k === 'divest') {
+        amount = Math.abs(amount);
+        typeExplicit = 'investment';
       } else if (k === 'transfer') typeExplicit = 'transfer';
     }
 

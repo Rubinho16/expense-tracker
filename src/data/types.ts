@@ -5,7 +5,14 @@
 
 export type ISODate = string; // YYYY-MM-DD
 export type ISODateTime = string; // 2026-11-20T21:30:00.000Z
-export type TxType = 'expense' | 'income' | 'transfer';
+/**
+ * expense: despesa (reembolsos com sinal +) · income: receita
+ * investment: dinheiro posto numa corretora (−) ou retirado de lá (+) · transfer: entre contas do utilizador, câmbios
+ */
+export type TxType = 'expense' | 'income' | 'investment' | 'transfer';
+export const TX_TYPES: TxType[] = ['expense', 'income', 'investment', 'transfer'];
+/** Só despesas e receitas têm categoria. */
+export const usesCategory = (type: TxType): boolean => type === 'expense' || type === 'income';
 export type ConfidenceLevel = 'high' | 'medium' | 'low';
 
 export interface Classification {

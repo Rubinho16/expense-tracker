@@ -19,6 +19,16 @@ Esquema atual: **versão 4** (`SCHEMA_VERSION`).
 - `amount`: moeda original. **Negativo = despesa**, positivo = entrada ou reembolso. `amountBase` segue o mesmo sinal, em EUR.
 - Ids: UUID v4 (`crypto.randomUUID()`).
 
+## Tipos de movimento
+| Tipo | Sinal | Para somar |
+|---|---|---|
+| `expense` | − (reembolsos: +) | Gastos: `-Σ amountBase` |
+| `income` | + | Receitas: `Σ amountBase` |
+| `investment` | − contribuição para uma corretora, + resgate | Investido: `-Σ amountBase` (líquido) |
+| `transfer` | ± | Não conta (entre contas do utilizador, câmbios) |
+
+`TX_TYPES` e `usesCategory(type)` estão em `src/data/types.ts`.
+
 ## Tabelas (IndexedDB, via Dexie)
 
 ### Transaction (`transactions`)
@@ -34,7 +44,7 @@ Esquema atual: **versão 4** (`SCHEMA_VERSION`).
 | amountBase | number | EUR |
 | fxRate, fxRateDate | number, string | Taxa usada (1 EUR = x moeda) e a sua data |
 | fxPending | boolean | `true` se a taxa foi estimada offline |
-| type | `expense` \| `income` \| `transfer` | |
+| type | `expense` \| `income` \| `investment` \| `transfer` | Ver "Tipos" abaixo. Só `expense` e `income` têm categoria |
 | categoryId | string \| null | |
 | description | string | Texto mostrado: o do CSV (ou o que o substituiu por uma regra de descrição) ou escrito/ditado |
 | originalDescription | string \| null (opcional) | Só CSV: texto original do CSV, quando a descrição foi substituída |
@@ -147,5 +157,5 @@ Backups de versões anteriores são migrados (um backup v2 não tem `description
 ## Exportação Excel (só leitura)
 `expense-tracker-AAAA-MM-DD.xlsx`, gerado em `src/export/xlsx.ts`. Não serve para restaurar.
 - **Transações:** Data (data real), Descrição, Comerciante, Categoria (principal), Subcategoria, Tipo, Montante (número, moeda original), Moeda, Montante EUR (número), Taxa, Origem. Cabeçalho fixo e filtros ativos.
-- **Resumo:** total em EUR por categoria principal × mês (as subcategorias somam na principal) (mês de `date`), em dois blocos: despesas (valor positivo gasto, com reembolsos a abater) e receitas. Transferências não entram.
+- **Resumo:** total em EUR por categoria principal × mês (as subcategorias somam na principal), para despesas e receitas; e um bloco Investimento com o investido líquido por mês (mês de `date`), em dois blocos: despesas (valor positivo gasto, com reembolsos a abater) e receitas. Transferências não entram.
 - **Categorias:** nome, categoria principal (vazia nas principais), ícone, cor, ordem e número de transações.

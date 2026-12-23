@@ -70,7 +70,7 @@ export interface ClassifyResult {
 
 /** Uma regra só impõe o tipo se for compatível com o sinal do montante. */
 function ruleTypeFits(ruleType: TxType, amount: number): boolean {
-  if (ruleType === 'transfer') return true;
+  if (ruleType === 'transfer' || ruleType === 'investment') return true;
   if (ruleType === 'income') return amount > 0;
   return true; // expense: também serve para reembolsos (+)
 }

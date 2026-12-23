@@ -157,3 +157,32 @@ describe('relógio', () => {
     vi.useRealTimers();
   });
 });
+
+describe('tipo das transações manuais', () => {
+  const q = { rate: 1, rateDate: '2026-11-20', pending: false };
+  const base = { amountAbs: 50, currency: 'EUR', date: '2026-11-20', categoryId: 'c', description: 'x' };
+  it('criar: despesa negativa, receita positiva, transferência negativa sem categoria', () => {
+    expect(makeManualTransaction(base, q)).toMatchObject({ type: 'expense', amount: -50 });
+    expect(makeManualTransaction({ ...base, type: 'income' }, q)).toMatchObject({ type: 'income', amount: 50, amountBase: 50, categoryId: 'c' });
+    expect(makeManualTransaction({ ...base, type: 'transfer' }, q)).toMatchObject({ type: 'transfer', amount: -50, categoryId: null });
+  });
+  it('editar: mudar o tipo acerta o sinal; sem mudar mantém (reembolsos)', () => {
+    const tx = (o: object) => ({ amount: -50, type: 'expense', categoryId: 'c', classification: null, ...o }) as never;
+    expect(makeEditPatch(tx({}), { ...base, type: 'income' }, q)).toMatchObject({ type: 'income', amount: 50, amountBase: 50 });
+    expect(makeEditPatch(tx({ amount: 1500, type: 'income' }), { ...base, amountAbs: 1500, type: 'expense' }, q)).toMatchObject({ type: 'expense', amount: -1500 });
+    expect(makeEditPatch(tx({ amount: 12.99 }), { ...base, amountAbs: 12.99, type: 'expense' }, q)).toMatchObject({ amount: 12.99 }); // reembolso
+    expect(makeEditPatch(tx({ amount: 300, type: 'income' }), { ...base, amountAbs: 300, type: 'transfer' }, q)).toMatchObject({ type: 'transfer', amount: 300, categoryId: null });
+    const corrected = makeEditPatch(tx({ amount: 30, type: 'income', classification: { confidence: 1, level: 'high', reason: 'x', userCorrected: false } }), { ...base, amountAbs: 30, type: 'expense' }, q);
+    expect(corrected.classification?.userCorrected).toBe(true);
+  });
+});
+
+describe('investimento (registo manual)', () => {
+  const q = { rate: 1, rateDate: '2026-11-20', pending: false };
+  const base = { amountAbs: 300, currency: 'EUR', date: '2026-11-20', categoryId: 'c', description: 'ETF' };
+  it('criar: contribuição negativa e sem categoria; editar para investimento mantém o sentido', () => {
+    expect(makeManualTransaction({ ...base, type: 'investment' }, q)).toMatchObject({ type: 'investment', amount: -300, categoryId: null });
+    const income = { amount: 80, type: 'income', categoryId: null, classification: null } as never;
+    expect(makeEditPatch(income, { ...base, amountAbs: 80, type: 'investment' }, q)).toMatchObject({ type: 'investment', amount: 80, categoryId: null });
+  });
+});

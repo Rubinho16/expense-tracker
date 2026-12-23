@@ -56,7 +56,7 @@ export const ptImport = {
   'tx.deleteText': 'Podes desfazer logo a seguir.',
   'tx.deletedOne': '1 transação apagada',
   'tx.deletedMany': '{n} transações apagadas',
-  'tx.allCategories': 'Todas as categorias',
+  'tx.allCategories': 'Categorias',
   'tx.filterCategory': 'Filtrar por categoria',
   'tx.results': '{n} de {total} transações',
   'tx.uncatBanner': '{n} por classificar',

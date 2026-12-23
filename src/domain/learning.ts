@@ -4,7 +4,7 @@
  *  - mesma categoria da regra: confirmações + 1
  *  - categoria diferente: correção (a regra passa para a nova categoria, confirmações volta a 1, correções + 1)
  */
-import type { CategoryRule, TxType } from '../data/types';
+import { usesCategory, type CategoryRule, type TxType } from '../data/types';
 
 export interface LearnInput {
   merchant: string | null;
@@ -28,7 +28,8 @@ export function learn(inputs: LearnInput[], rules: CategoryRule[], now: string, 
 
   for (const i of inputs) {
     if (!i.merchant) continue;
-    const eligible = !!i.categoryId || (i.type === 'transfer' && !!i.typeTouched && !i.typeForced);
+    // Sem categoria, só se aprende o tipo quando o utilizador o escolheu (transferência ou investimento).
+    const eligible = !!i.categoryId || (!usesCategory(i.type) && !!i.typeTouched && !i.typeForced);
     if (!eligible) continue;
     const cur = work.get(i.merchant);
     if (!cur) {

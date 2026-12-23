@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { t, getLanguage } from '../i18n';
-import type { Transaction } from '../data/types';
+import { TX_TYPES, usesCategory, type Transaction, type TxType } from '../data/types';
 import {
   addTransaction,
   categoryUsageCounts,
@@ -38,6 +38,7 @@ export function TransactionForm(props: { editId?: string }) {
   const [currency, setCurrency] = useState('EUR'); // EUR por defeito, sempre
   const [date, setDate] = useState(todayIso());
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [type, setType] = useState<TxType>('expense');
   const [description, setDescription] = useState('');
   const [errors, setErrors] = useState<FormError[]>([]);
   const [busy, setBusy] = useState(false);
@@ -59,6 +60,7 @@ export function TransactionForm(props: { editId?: string }) {
       setCurrency(tx.currency);
       setDate(tx.date);
       setCategoryId(tx.categoryId);
+      setType(tx.type);
       setDescription(tx.description);
     });
   }, [props.editId]);
@@ -74,12 +76,12 @@ export function TransactionForm(props: { editId?: string }) {
       date,
       categoryId,
       today: todayIso(),
-      categoryRequired: !(orig && orig.type === 'transfer'),
+      categoryRequired: usesCategory(type),
     });
     setErrors(errs);
     if (errs.length) return null;
     const quote = await getQuote(currency, date);
-    return { input: { amountAbs: amount!, currency, date, categoryId, description }, quote };
+    return { input: { amountAbs: amount!, currency, date, categoryId: usesCategory(type) ? categoryId : null, description, type }, quote };
   };
 
   const save = async (another: boolean) => {
@@ -91,7 +93,7 @@ export function TransactionForm(props: { editId?: string }) {
       if (orig) {
         await updateTransaction(orig.id, makeEditPatch(orig, built.input, built.quote));
         // Corrigir a categoria de uma transação importada ensina a regra do comerciante.
-        if (orig.source === 'csv' && categoryId !== orig.categoryId) await learnFromEdit(orig.merchant, categoryId, orig.type);
+        if (orig.source === 'csv' && (categoryId !== orig.categoryId || type !== orig.type)) await learnFromEdit(orig.merchant, usesCategory(type) ? categoryId : null, type);
         bumpData();
         showToast(t('tx.updated'));
         navigate('/');
@@ -108,6 +110,7 @@ export function TransactionForm(props: { editId?: string }) {
         setCurrency('EUR');
         setDate(todayIso());
         setCategoryId(null);
+        setType('expense');
         setDescription('');
         setErrors([]);
         categoryUsageCounts().then(setCounts);
@@ -178,6 +181,24 @@ export function TransactionForm(props: { editId?: string }) {
         </div>
 
         <div>
+          <div class="label">{t('form.type')}</div>
+          <div class="seg type-seg" role="radiogroup" aria-label={t('form.type')}>
+            {TX_TYPES.map((ty) => (
+              <button
+                type="button"
+                key={ty}
+                role="radio"
+                aria-checked={type === ty}
+                class={'btn small' + (type === ty ? ' on' : '')}
+                onClick={() => setType(ty)}
+              >
+                {orig && ty === 'expense' && orig.type === 'expense' && orig.amount > 0 ? t('tx.refund') : t(`type.${ty}` as const)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
           <div class="label">{t('form.date')}</div>
           <div class="date-row">
             <button type="button" class={'btn small' + (date === today ? ' on' : '')} onClick={() => setDate(today)}>
@@ -198,7 +219,7 @@ export function TransactionForm(props: { editId?: string }) {
         </div>
 
         <div>
-          <div class="label">{t('form.category')}</div>
+          <div class="label">{t('form.category')}{!usesCategory(type) ? ` · ${t('form.categoryOptionalTransfer')}` : ''}</div>
           <CategoryChips categories={categories} counts={counts} selected={categoryId} onSelect={setCategoryId} selectParentOnOpen />
         </div>
 

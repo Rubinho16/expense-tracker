@@ -15,7 +15,8 @@
     "e2e:backup": "node scripts/e2e-backup.mjs",
     "e2e:desc": "node scripts/e2e-desc.mjs",
     "e2e:cat": "node scripts/e2e-cat.mjs",
-    "e2e:xlsx": "node scripts/e2e-xlsx.mjs"
+    "e2e:xlsx": "node scripts/e2e-xlsx.mjs",
+    "e2e:type": "node scripts/e2e-type.mjs"
   },
   "type": "module",
   "dependencies": {

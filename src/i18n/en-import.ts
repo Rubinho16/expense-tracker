@@ -58,7 +58,7 @@ export const enImport: Record<keyof typeof ptImport, string> = {
   'tx.deleteText': 'You can undo right after.',
   'tx.deletedOne': '1 transaction deleted',
   'tx.deletedMany': '{n} transactions deleted',
-  'tx.allCategories': 'All categories',
+  'tx.allCategories': 'Categories',
   'tx.filterCategory': 'Filter by category',
   'tx.results': '{n} of {total} transactions',
   'tx.uncatBanner': '{n} to classify',

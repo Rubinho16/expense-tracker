@@ -159,14 +159,9 @@ await page.setInputFiles('input[type=file]', typed);
 await page.waitForSelector('.counters');
 ok((await page.locator('.vrow:has-text("Continente")').innerText()).includes('-42,10'), 'outcome → despesa negativa (-42,10)');
 ok((await page.locator('.vrow:has-text("Salary")').innerText()).includes('Receita'), 'income → receita');
-const ut = await page.innerText('.unknown-types');
-ok(ut.includes('"investment" · 2 linhas'), 'pergunta o que significa "investment" (2 linhas)');
-ok((await page.locator('.unknown-types select').inputValue()) === 'transfer', 'sugere Transferência para investment');
-ok((await page.locator('.vrow:has-text("ETF") .pill.missing').first().innerText()).includes('? investment'), 'a linha mostra "? investment"');
-ok(!(await page.locator('.vrow:has-text("ETF") .pill.validate').isEnabled()), 'não se pode validar antes de decidir');
-await page.click('.unknown-types button:has-text("Aplicar")');
-ok(!(await page.isVisible('.unknown-types')), 'depois de aplicar, a pergunta desaparece');
-ok((await page.locator('.vrow:has-text("ETF")').innerText()).includes('Transferência'), 'ETF ficou como Transferência');
+ok(!(await page.isVisible('.unknown-types')), 'income/outcome/investment são todos reconhecidos (sem perguntas)');
+const etf = (await page.locator('.vrow:has-text("ETF")').innerText()).replace(/\s+/g, ' ');
+ok(etf.includes('Investimento') && etf.includes('-300,00') && etf.includes('📈'), 'investment → Investimento (contribuição, -300,00): ' + etf);
 // o salário ainda precisa de categoria: classificar como Casa
 await page.locator('.vrow:has-text("Salary") .pill.cat').click();
 await page.click('.sheet .chips button.chip:has-text("Casa")');

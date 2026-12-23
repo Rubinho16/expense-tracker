@@ -150,8 +150,8 @@ describe('Excel e backup com subcategorias', () => {
   const L: XlsxLabels = {
     sheetTransactions: 'T', sheetSummary: 'R', sheetCategories: 'C', date: 'Data', description: 'D', merchant: 'M', category: 'Categoria',
     subcategory: 'Subcategoria', type: 'Tipo', amount: 'Montante', currency: 'Moeda', amountEur: 'EUR', rate: 'Taxa', source: 'Origem',
-    types: { expense: 'Despesa', income: 'Receita', transfer: 'Transf' }, sources: { manual: 'Manual', csv: 'CSV' }, noCategory: 'Sem categoria',
-    expenses: 'Despesas', income: 'Receitas', total: 'Total', note: 'n', catName: 'Nome', catParent: 'Principal', catIcon: 'I', catColor: 'Cor', catOrder: 'O', catCount: 'N',
+    types: { expense: 'Despesa', income: 'Receita', investment: 'Inv', transfer: 'Transf' }, sources: { manual: 'Manual', csv: 'CSV' }, noCategory: 'Sem categoria',
+    expenses: 'Despesas', income: 'Receitas', investments: 'Investimento', investedNet: 'Investido', total: 'Total', note: 'n', catName: 'Nome', catParent: 'Principal', catIcon: 'I', catColor: 'Cor', catOrder: 'O', catCount: 'N',
   };
 
   it('Excel: categoria principal + subcategoria; o resumo soma as subcategorias na principal', async () => {

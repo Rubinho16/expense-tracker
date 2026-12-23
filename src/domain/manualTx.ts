@@ -1,5 +1,5 @@
 import type { NewTransaction } from '../data/repository';
-import type { Transaction } from '../data/types';
+import { usesCategory, type Transaction, type TxType } from '../data/types';
 import { convertToBase, type FxQuote } from './fx';
 
 export interface ManualInput {
@@ -8,20 +8,27 @@ export interface ManualInput {
   date: string;
   categoryId: string | null;
   description: string;
+  /** Por defeito, despesa. */
+  type?: TxType;
 }
 
-/** Despesa manual: o formulário recebe valor positivo, o sinal negativo é aplicado aqui. */
+/** Sinal do montante para um tipo: despesas, investimentos e transferências (saídas) negativos, receitas positivas. */
+const signFor = (type: TxType) => (type === 'income' ? 1 : -1);
+
+/** Transação manual: o formulário recebe valor positivo, o sinal é aplicado aqui (pelo tipo). */
 export function makeManualTransaction(i: ManualInput, q: FxQuote): NewTransaction {
+  const type = i.type ?? 'expense';
+  const sign = signFor(type);
   return {
     date: i.date,
-    amount: -i.amountAbs,
+    amount: sign * i.amountAbs,
     currency: i.currency,
-    amountBase: -convertToBase(i.amountAbs, q.rate),
+    amountBase: sign * convertToBase(i.amountAbs, q.rate),
     fxRate: q.rate,
     fxRateDate: q.rateDate,
     fxPending: q.pending,
-    type: 'expense',
-    categoryId: i.categoryId,
+    type,
+    categoryId: usesCategory(type) ? i.categoryId : null,
     description: i.description.trim(),
     merchant: null,
     source: 'manual',
@@ -31,10 +38,17 @@ export function makeManualTransaction(i: ManualInput, q: FxQuote): NewTransactio
   };
 }
 
-/** Campos a atualizar ao editar. Mantém o sinal original (reembolsos e entradas continuam positivos). */
+/**
+ * Campos a atualizar ao editar. Se o tipo não muda, mantém o sinal original (reembolsos continuam positivos).
+ * Se muda: despesa = negativo, receita = positivo, transferência e investimento = mantêm o sentido.
+ */
 export function makeEditPatch(orig: Transaction, i: ManualInput, q: FxQuote): Partial<Transaction> {
-  const sign = orig.amount > 0 ? 1 : -1;
+  const type = i.type ?? orig.type;
+  const origSign = orig.amount > 0 ? 1 : -1;
+  // Transferências e investimentos mantêm o sentido (saída ou entrada).
+  const sign = type === orig.type || !usesCategory(type) ? origSign : signFor(type);
   const patch: Partial<Transaction> = {
+    type,
     date: i.date,
     amount: sign * i.amountAbs,
     currency: i.currency,
@@ -42,10 +56,10 @@ export function makeEditPatch(orig: Transaction, i: ManualInput, q: FxQuote): Pa
     fxRate: q.rate,
     fxRateDate: q.rateDate,
     fxPending: q.pending,
-    categoryId: i.categoryId,
+    categoryId: usesCategory(type) ? i.categoryId : null,
     description: i.description.trim(),
   };
-  if (orig.classification && i.categoryId !== orig.categoryId) {
+  if (orig.classification && (patch.categoryId !== orig.categoryId || type !== orig.type)) {
     patch.classification = { ...orig.classification, userCorrected: true };
   }
   return patch;

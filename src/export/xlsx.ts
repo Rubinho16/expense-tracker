@@ -22,11 +22,14 @@ export interface XlsxLabels {
   amountEur: string;
   rate: string;
   source: string;
-  types: { expense: string; income: string; transfer: string };
+  types: { expense: string; income: string; investment: string; transfer: string };
   sources: { manual: string; csv: string };
   noCategory: string;
   expenses: string;
   income: string;
+  /** Bloco de investimento no Resumo. */
+  investments: string;
+  investedNet: string;
   total: string;
   note: string;
   catName: string;
@@ -140,6 +143,18 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
   const summaryData: Cell[][] = [
     ...block(L.expenses, summarize(transactions, 'expense', months, order, root)),
     ...block(L.income, summarize(transactions, 'income', months, order, root)),
+    // Investimento: contribuições menos resgates, por mês
+    ...(() => {
+      const inv = transactions.filter((t) => t.type === 'investment');
+      if (!inv.length) return [] as Cell[][];
+      const per = months.map((m) => round2(inv.filter((t) => t.date.startsWith(m)).reduce((s, t) => s - t.amountBase, 0)));
+      return [
+        [head(L.investments)],
+        [head(''), ...months.map(head), head(L.total)],
+        [L.investedNet, ...per.map((v) => money(v)), money(round2(per.reduce((a, b) => a + b, 0)), true)],
+        [null],
+      ] as Cell[][];
+    })(),
     [L.note],
   ];
 

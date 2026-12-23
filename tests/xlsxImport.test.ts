@@ -60,7 +60,9 @@ describe('células do Excel', () => {
     expect(['Reembolso', 'Refund'].map(appTypeOf)).toEqual(['refund', 'refund']);
     expect(['outcome', 'Outgoing', 'spending', 'Purchase'].map(appTypeOf)).toEqual(['expense', 'expense', 'expense', 'expense']);
     expect(['Deposit', 'salary'].map(appTypeOf)).toEqual(['income', 'income']);
-    expect([appTypeOf(''), appTypeOf('xyz'), appTypeOf('investment')]).toEqual([null, null, null]);
+    expect(['investment', 'Investimento', 'ETF', 'Ações', 'broker'].map(appTypeOf)).toEqual(['investment', 'investment', 'investment', 'investment', 'investment']);
+    expect(['Resgate', 'divest', 'Investment withdrawal'].map(appTypeOf)).toEqual(['divest', 'divest', 'divest']);
+    expect([appTypeOf(''), appTypeOf('xyz'), appTypeOf('mesada')]).toEqual([null, null, null]);
   });
 });
 
@@ -218,13 +220,15 @@ describe('importar um Excel (do modelo) até à lista de transações', () => {
   });
 });
 
-describe('tipos do ficheiro que a app não conhece (income / outcome / investment)', () => {
+describe('tipos do ficheiro: income / outcome / investment, e tipos desconhecidos', () => {
   const rows = [
     HEADER,
     [d('2026-11-01'), 'Salário', 1500, 'EUR', null, null, 'income'],
     [d('2026-11-02'), 'Mercadona', 30, 'EUR', 'Supermercado', null, 'outcome'],
     [d('2026-11-03'), 'ETF mensal', 200, 'EUR', 'Investimentos', null, 'investment'],
-    [d('2026-11-04'), 'Ações', 50, 'EUR', 'Investimentos', null, 'Investment'],
+    [d('2026-11-04'), 'Venda de ações', 80, 'EUR', null, null, 'Resgate'],
+    [d('2026-11-05'), 'Mesada', 20, 'EUR', 'Supermercado', null, 'mesada'],
+    [d('2026-11-06'), 'Mesada 2', 20, 'EUR', 'Supermercado', null, 'MESADA'],
   ];
   const build = async () => {
     await createCategory({ name: 'Supermercado' });
@@ -234,35 +238,47 @@ describe('tipos do ficheiro que a app não conhece (income / outcome / investmen
     return buildDraft({ fileName: 'h.xlsx', table: x.table, profile: x.profile, language: 'pt-PT' });
   };
 
-  it('outcome é despesa (fica negativa); investment fica por decidir e bloqueia a validação', async () => {
+  it('outcome = despesa negativa; investment = investimento (contribuição, sem categoria); resgate = investimento positivo', async () => {
     const dft = await build();
     const by = (desc: string) => dft.rows.find((r) => r.description === desc)!;
     expect(by('Salário')).toMatchObject({ type: 'income', amount: 1500 });
     expect(by('Mercadona')).toMatchObject({ type: 'expense', amount: -30, level: 'high' });
-    expect(by('ETF mensal')).toMatchObject({ typeRawUnknown: 'investment', amount: 200, level: 'low' });
-    expect(needsCategory(by('ETF mensal'))).toBe(true);
-    expect(unknownTypes(dft)).toEqual([{ value: 'investment', count: 2 }]); // sem distinguir maiúsculas
-    expect(guessKind('investment')).toBe('transfer');
-    expect(guessKind('xpto')).toBe('expense');
+    expect(by('ETF mensal')).toMatchObject({ type: 'investment', amount: -200, categoryId: null, level: 'high' });
+    expect(needsCategory(by('ETF mensal'))).toBe(false);
+    expect(by('Venda de ações')).toMatchObject({ type: 'investment', amount: 80, categoryId: null });
   });
 
-  it('escolher "Transferência" ou "Despesa" para investment acerta o tipo, o sinal e a validação', async () => {
+  it('um tipo desconhecido fica por decidir e bloqueia a validação até escolher', async () => {
     const dft = await build();
-    const asTransfer = applyTypeMapping(dft, { investment: 'transfer' }, await listCategories());
-    const etf = asTransfer.rows.find((r) => r.description === 'ETF mensal')!;
-    expect(etf).toMatchObject({ type: 'transfer', amount: 200, categoryId: null, level: 'high' });
-    expect(etf.typeRawUnknown).toBeUndefined();
-    expect(unknownTypes(asTransfer)).toEqual([]);
+    const m = dft.rows.find((r) => r.description === 'Mesada')!;
+    expect(m).toMatchObject({ typeRawUnknown: 'mesada', amount: 20, level: 'low' });
+    expect(needsCategory(m)).toBe(true);
+    expect(unknownTypes(dft)).toEqual([{ value: 'mesada', count: 2 }]); // sem distinguir maiúsculas
+    expect(guessKind('investment')).toBe('investment');
+    expect(guessKind('poupança')).toBe('transfer');
+    expect(guessKind('xpto')).toBe('expense');
 
-    const asExpense = applyTypeMapping(dft, { INVESTMENT: 'expense' }, await listCategories());
-    const etf2 = asExpense.rows.find((r) => r.description === 'ETF mensal')!;
-    const inv = (await listCategories()).find((c) => c.name === 'Investimentos')!;
-    expect(etf2).toMatchObject({ type: 'expense', amount: -200, amountBase: -200, categoryId: inv.id, level: 'high' });
-    expect(needsCategory(etf2)).toBe(false);
+    const asExpense = applyTypeMapping(dft, { MESADA: 'expense' }, await listCategories());
+    const m2 = asExpense.rows.find((r) => r.description === 'Mesada')!;
+    const sup = (await listCategories()).find((c) => c.name === 'Supermercado')!;
+    expect(m2).toMatchObject({ type: 'expense', amount: -20, amountBase: -20, categoryId: sup.id, level: 'high' });
+    expect(m2.typeRawUnknown).toBeUndefined();
+    expect(unknownTypes(asExpense)).toEqual([]);
 
-    // mudar o tipo numa linha (painel da linha) faz o mesmo
-    const one = setType(dft, [dft.rows.find((r) => r.description === 'Ações')!.id], 'expense');
-    expect(one.rows.find((r) => r.description === 'Ações')).toMatchObject({ type: 'expense', amount: -50 });
+    const asInvestment = applyTypeMapping(dft, { mesada: 'investment' }, await listCategories());
+    expect(asInvestment.rows.find((r) => r.description === 'Mesada')).toMatchObject({ type: 'investment', amount: -20, categoryId: null, level: 'high' });
+
+    const one = setType(dft, [dft.rows.find((r) => r.description === 'Mesada 2')!.id], 'income');
+    expect(one.rows.find((r) => r.description === 'Mesada 2')).toMatchObject({ type: 'income', amount: 20 });
+  });
+
+  it('validar investimentos grava o tipo e não cria regras de categoria', async () => {
+    const dft = await build();
+    const ids = dft.rows.filter((r) => r.type === 'investment').map((r) => r.id);
+    const res = await commitRows(dft, ids, reason);
+    expect(res.imported).toBe(2);
+    expect((await listTransactions()).every((t) => t.type === 'investment' && t.categoryId === null)).toBe(true);
+    expect(await listRules()).toEqual([]);
   });
 });
 

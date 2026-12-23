@@ -1,12 +1,12 @@
 /** Operações puras sobre o rascunho (a janela de validação usa-as e guarda o resultado). */
-import type { Category, CategoryRule, ConfidenceLevel, DescriptionRule, DraftRow, ImportDraft, TxType } from '../data/types';
+import { usesCategory, type Category, type CategoryRule, type ConfidenceLevel, type DescriptionRule, type DraftRow, type ImportDraft, type TxType } from '../data/types';
 import { categoryLabel, resolveCategoryName } from '../domain/categories';
 import { classify, typeHint } from '../domain/classify';
 import { descKey, findDescriptionRule } from '../domain/descriptionRules';
 import { normalizeMerchant } from '../domain/merchant';
 
 /** A linha ainda precisa de uma decisão: categoria, ou o que significa o Tipo do ficheiro. */
-export const needsCategory = (r: DraftRow): boolean => r.included && (!!r.typeRawUnknown || (r.type !== 'transfer' && !r.categoryId));
+export const needsCategory = (r: DraftRow): boolean => r.included && (!!r.typeRawUnknown || (usesCategory(r.type) && !r.categoryId));
 
 export const effectiveLevel = (r: DraftRow): ConfidenceLevel => (needsCategory(r) ? 'low' : r.level);
 
@@ -65,18 +65,18 @@ export const setCategory = (d: ImportDraft, ids: string[], categoryId: string): 
 
 export const setType = (d: ImportDraft, ids: string[], type: TxType): ImportDraft =>
   map(d, ids, (r) => r.typeRawUnknown ? applyKind(r, type, null) : ({
-    ...(type === 'transfer' ? dropFileCategory(r) : r),
+    ...(!usesCategory(type) ? dropFileCategory(r) : r),
     type,
     typeTouched: true,
-    categoryId: type === 'transfer' ? null : r.categoryId,
-    ...(type === 'transfer' || r.categoryId ? { confidence: 1, level: 'high' as const, reason: { ...manual } } : {}),
+    categoryId: usesCategory(type) ? r.categoryId : null,
+    ...(!usesCategory(type) || r.categoryId ? { confidence: 1, level: 'high' as const, reason: { ...manual } } : {}),
   }));
 
 export const setIncluded = (d: ImportDraft, ids: string[], included: boolean): ImportDraft => map(d, ids, (r) => ({ ...r, included }));
 
 /** Outras linhas incluídas do mesmo comerciante com uma categoria diferente. */
 export const similarRows = (d: ImportDraft, row: DraftRow): DraftRow[] =>
-  d.rows.filter((r) => r.id !== row.id && r.included && r.merchant === row.merchant && r.categoryId !== row.categoryId && r.type !== 'transfer');
+  d.rows.filter((r) => r.id !== row.id && r.included && r.merchant === row.merchant && r.categoryId !== row.categoryId && usesCategory(r.type));
 
 /** Pede atenção primeiro: sem categoria, depois pela confiança ascendente, depois pela ordem do ficheiro. */
 export function sortForReview(rows: DraftRow[]): DraftRow[] {
@@ -243,7 +243,8 @@ export function unknownTypes(d: ImportDraft): { value: string; count: number }[]
 /** Sugestão para um tipo desconhecido (investimentos e poupanças: transferência). */
 export function guessKind(value: string): FileKind {
   const k = value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  if (/invest|poupanc|saving|aplicac|deposito a prazo|bolsa|stock|crypto|etf/.test(k)) return 'transfer';
+  if (/invest|bolsa|stock|crypto|cripto|etf|acoes|corretora|broker/.test(k)) return 'investment';
+  if (/poupanc|saving|aplicac|deposito a prazo/.test(k)) return 'transfer';
   return 'expense';
 }
 
@@ -252,18 +253,19 @@ function applyKind(r: DraftRow, kind: FileKind, byId: Map<string, Category> | nu
   const abs = Math.abs(r.amount);
   const absBase = Math.abs(r.amountBase);
   const type: TxType = kind === 'refund' ? 'expense' : kind;
-  const sign = kind === 'expense' ? -1 : kind === 'transfer' ? Math.sign(r.amount) || 1 : 1;
+  // No ficheiro, o tipo dá o sinal: despesas e investimentos (contribuições) saem; transferências mantêm o sentido.
+  const sign = kind === 'expense' || kind === 'investment' ? -1 : kind === 'transfer' ? Math.sign(r.amount) || 1 : 1;
   const next: DraftRow = {
     ...r,
     type,
-    typeForced: type === 'transfer',
+    typeForced: !usesCategory(type),
     typeTouched: true,
     amount: sign * abs,
     amountBase: sign * absBase,
-    categoryId: type === 'transfer' ? null : r.categoryId,
+    categoryId: usesCategory(type) ? r.categoryId : null,
   };
   delete next.typeRawUnknown;
-  if (type === 'transfer') return { ...next, confidence: 0.9, level: 'high', reason: { key: 'reason.manual' } };
+  if (!usesCategory(type)) return { ...next, confidence: 0.9, level: 'high', reason: { key: 'reason.manual' } };
   if (next.categoryId)
     return {
       ...next,

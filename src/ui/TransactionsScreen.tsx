@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, getLanguage } from '../i18n';
-import type { Category, ImportDraft, Transaction } from '../data/types';
+import { usesCategory, type Category, type ImportDraft, type Transaction, type TxType } from '../data/types';
 import {
   categoryUsageCounts, deleteDraft, deleteTransactions, getDraft, listRules, listTransactions, replaceRules, restoreTransactions,
   setTransactionsCategory,
@@ -28,12 +28,20 @@ function dayLabel(iso: string): string {
 }
 
 function matches(tx: Transaction, label: string, q: string): boolean {
-  const hay = [tx.description, tx.originalDescription ?? '', tx.merchant ?? '', label, String(Math.abs(tx.amount)), tx.date].join(' ').toLocaleLowerCase();
+  const hay = [tx.description, tx.originalDescription ?? '', tx.merchant ?? '', label, t(`type.${tx.type}` as const), String(Math.abs(tx.amount)), tx.date].join(' ').toLocaleLowerCase();
   return q
     .toLocaleLowerCase()
     .split(/\s+/)
     .filter(Boolean)
     .every((w) => hay.includes(w));
+}
+
+/** Etiqueta do tipo na lista (as despesas não têm: são o caso normal). */
+function typeTag(tx: Transaction): string {
+  if (tx.type === 'income') return t('type.income');
+  if (tx.type === 'transfer') return `↔ ${t('type.transfer')}`;
+  if (tx.type === 'investment') return `📈 ${t('type.investment')}`;
+  return tx.amount > 0 ? t('tx.refund') : '';
 }
 
 function Row(props: { tx: Transaction; cat?: Category; label: string; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {
@@ -56,7 +64,12 @@ function Row(props: { tx: Transaction; cat?: Category; label: string; selecting:
         <span class="dot" style={{ background: cat?.color ?? '#94a3b8' }}>{cat?.icon ?? '•'}</span>
         <span class="tx-main">
           <span class="tx-title">{title}</span>
-          {tx.description && <span class="muted small-text">{props.label || t('common.noCategory')}</span>}
+          {(tx.description || typeTag(tx)) && (
+            <span class="muted small-text">
+              {tx.description ? props.label || (usesCategory(tx.type) ? t('common.noCategory') : '') : ''}
+              {typeTag(tx) && <span class={`type-tag t-${tx.type}`}>{typeTag(tx)}</span>}
+            </span>
+          )}
         </span>
         <span class="tx-amount">
           <span class={tx.amount > 0 ? 'pos' : ''}>{formatMoney(tx.amount, tx.currency, lang)}</span>
@@ -77,6 +90,7 @@ export function TransactionsScreen() {
   const [all, setAll] = useState<Transaction[] | null>(null);
   const [query, setQuery] = useState('');
   const [catFilter, setCatFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState<TxType | ''>('');
   const [limit, setLimit] = useState(PAGE);
   const [pending, setPending] = useState<ImportDraft | null>(null);
   const [onlyUncat, setOnlyUncat] = useState(false);
@@ -100,7 +114,7 @@ export function TransactionsScreen() {
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   // Transações em stand-by: importadas sem categoria (as transferências não precisam de categoria).
-  const uncatCount = useMemo(() => (all ?? []).filter((tx) => !tx.categoryId && tx.type !== 'transfer').length, [all]);
+  const uncatCount = useMemo(() => (all ?? []).filter((tx) => !tx.categoryId && usesCategory(tx.type)).length, [all]);
   const showUncat = onlyUncat && uncatCount > 0;
   // Se a categoria filtrada foi apagada entretanto, o filtro deixa de se aplicar.
   const activeCat = catFilter === NO_CATEGORY || catById.has(catFilter) ? catFilter : '';
@@ -111,16 +125,17 @@ export function TransactionsScreen() {
     () =>
       (all ?? []).filter(
         (tx) =>
-          (!showUncat || (!tx.categoryId && tx.type !== 'transfer')) &&
+          (!showUncat || (!tx.categoryId && usesCategory(tx.type))) &&
+          (!typeFilter || tx.type === typeFilter) &&
           (!activeCat || (activeCat === NO_CATEGORY ? !tx.categoryId : activeIds.has(tx.categoryId ?? ''))) &&
           (!query.trim() || matches(tx, categoryLabel(catById, tx.categoryId), query)),
       ),
-    [all, query, catById, showUncat, activeCat, activeIds],
+    [all, query, catById, showUncat, activeCat, activeIds, typeFilter],
   );
   const reminder = useMemo(() => backupReminder(settings, all ?? [], now()), [settings, all]);
   const shown = filtered.slice(0, limit);
   orderedRef.current = shown.map((tx) => tx.id);
-  const filtering = showUncat || !!activeCat || !!query.trim();
+  const filtering = showUncat || !!activeCat || !!typeFilter || !!query.trim();
 
   // Só conta como selecionado o que está à vista nos filtros atuais (nunca se apaga o que está escondido).
   const selIds = useMemo(() => filtered.filter((tx) => selected.has(tx.id)).map((tx) => tx.id), [filtered, selected]);
@@ -276,6 +291,21 @@ export function TransactionsScreen() {
             {treeOrder(categories).map((c) => (
               <option key={c.id} value={c.id}>{c.parentId ? '\u00a0\u00a0\u00a0↳ ' : ''}{c.icon} {c.name}</option>
             ))}
+          </select>
+          <select
+            class="type-filter"
+            aria-label={t('tx.filterType')}
+            value={typeFilter}
+            onChange={(e) => {
+              setTypeFilter(e.currentTarget.value as TxType | '');
+              setLimit(PAGE);
+            }}
+          >
+            <option value="">{t('tx.allTypes')}</option>
+            <option value="expense">{t('type.expense')}</option>
+            <option value="income">{t('type.income')}</option>
+            <option value="investment">{t('type.investment')}</option>
+            <option value="transfer">{t('type.transfer')}</option>
           </select>
         </div>
       )}

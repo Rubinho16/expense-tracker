@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, getLanguage, type Key } from '../i18n';
-import type { CategoryRule, DraftRow, ImportDraft, TxType } from '../data/types';
+import { TX_TYPES, type CategoryRule, type DraftRow, type ImportDraft } from '../data/types';
 import { categoryUsageCounts, createCategory, deleteDraft, listCategories, listRules, saveDraft, upsertDescriptionRule } from '../data/repository';
 import { suggestEmoji } from '../domain/emoji';
 import { COLORS } from './categoryDefaults';
@@ -19,7 +19,7 @@ import { reasonText } from './reason';
 import { Sheet } from './Sheet';
 
 const LEVEL_ICON = { high: '✅', medium: '🟡', low: '🔴' } as const;
-const TYPES: TxType[] = ['expense', 'income', 'transfer'];
+const TYPES = TX_TYPES;
 /** Linhas mostradas de cada vez (ficheiros com milhares de linhas). */
 const PAGE = 200;
 
@@ -277,6 +277,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
               <select value={kindOf(u.value)} onChange={(e) => setKinds({ ...kinds, [u.value]: e.currentTarget.value as FileKind })}>
                 <option value="expense">{t('type.expense')}</option>
                 <option value="income">{t('type.income')}</option>
+                <option value="investment">{t('type.investment')}</option>
                 <option value="transfer">{t('type.transfer')}</option>
                 <option value="refund">{t('type.refund')}</option>
               </select>
@@ -371,6 +372,8 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                         ? `${cat.icon} ${categoryLabel(catById, cat.id)}`
                         : r.type === 'transfer'
                           ? '↔'
+                          : r.type === 'investment'
+                            ? '📈'
                           : r.fileCategory
                             ? t('v.fileCategory', { name: r.fileCategory.sub ? `${r.fileCategory.name} › ${r.fileCategory.sub}` : r.fileCategory.name })
                             : t('v.noCategory')}

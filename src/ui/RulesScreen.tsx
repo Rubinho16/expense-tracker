@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { t, type Key } from '../i18n';
-import type { CategoryRule, TxType } from '../data/types';
+import { TX_TYPES, usesCategory, type CategoryRule } from '../data/types';
 import { categoryUsageCounts, deleteRule, listRules, updateRule } from '../data/repository';
 import { navigate, useApp } from './store';
 import { CategoryChips } from './CategoryChips';
 import { categoryLabel } from '../domain/categories';
 import { Sheet } from './Sheet';
 
-const TYPES: TxType[] = ['expense', 'income', 'transfer'];
+const TYPES = TX_TYPES;
 
 export function RulesScreen() {
   const { categories } = useApp();
@@ -79,7 +79,7 @@ export function RulesScreen() {
                     key={ty}
                     class={'btn small' + (rule.type === ty ? ' on' : '')}
                     onClick={async () => {
-                      await updateRule(rule.id, { type: ty, ...(ty === 'transfer' ? { categoryId: null } : {}) });
+                      await updateRule(rule.id, { type: ty, ...(!usesCategory(ty) ? { categoryId: null } : {}) });
                       await reload();
                     }}
                   >
@@ -95,7 +95,7 @@ export function RulesScreen() {
                 counts={counts}
                 selected={rule.categoryId}
                 onSelect={async (id) => {
-                  await updateRule(rule.id, { categoryId: id, ...(rule.type === 'transfer' ? { type: 'expense' as const } : {}) });
+                  await updateRule(rule.id, { categoryId: id, ...(!usesCategory(rule.type) ? { type: 'expense' as const } : {}) });
                   await reload();
                   setEditing(null);
                 }}
