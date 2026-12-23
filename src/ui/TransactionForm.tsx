@@ -167,6 +167,9 @@ export function TransactionForm(props: { editId?: string }) {
     );
   }
 
+  // Em edição, o formulário só aparece com a transação carregada (evita guardar um formulário vazio).
+  if (editing && !orig) return <div class="splash">{t('common.loading')}</div>;
+
   return (
     <main class="screen">
       <header class="screen-head">
