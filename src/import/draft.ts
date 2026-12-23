@@ -178,6 +178,22 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
     }
   }
 
+  // Transações iguais (mesma data, montante e moeda): pergunta sempre se são duplicadas.
+  // As linhas exatamente iguais às já importadas (mesmo texto no ficheiro) continuam a ser reconhecidas sozinhas.
+  {
+    const key = (x: { date: string; currency: string; amount: number }) => `${x.date}|${x.currency}|${x.amount.toFixed(2)}`;
+    const known = new Map<string, Transaction>();
+    for (const t of await listTransactions()) if ((t.accountId ?? null) === accountId && !known.has(key(t))) known.set(key(t), t);
+    const inFile = new Map<string, number>();
+    const candidates = rows.filter((r) => !r.isFee && r.origin === 'ok');
+    for (const r of candidates) inFile.set(key(r), (inFile.get(key(r)) ?? 0) + 1);
+    for (const r of candidates) {
+      const hit = known.get(key(r));
+      const same = (inFile.get(key(r)) ?? 1) - 1;
+      if (hit || same > 0) r.dupAsk = { txId: hit?.id ?? null, sameInFile: same };
+    }
+  }
+
   // Transferências entre contas: procura a outra ponta já registada noutra conta.
   const accounts = await listAccounts();
   const pairable = pairableAccountIds(accounts);

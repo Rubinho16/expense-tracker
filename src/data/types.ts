@@ -247,6 +247,11 @@ export interface DraftRow {
   counterAccountId?: string | null;
   /** Transação já registada noutra conta que parece ser a outra ponta desta transferência (sugestão). */
   pairSuggestion?: { txId: string; accountId: string };
+  /**
+   * Mesma data, montante e moeda que uma transação já registada nesta conta (txId) ou que outras linhas
+   * deste ficheiro (sameInFile). Fica por validar até o utilizador dizer se é duplicada.
+   */
+  dupAsk?: { txId: string | null; sameInFile: number };
   /** Confirmado: ao validar, liga-se a esta transação. */
   pairWith?: string;
   /** Valor da coluna Tipo do ficheiro que a app não conhece: o utilizador tem de dizer o que significa. */

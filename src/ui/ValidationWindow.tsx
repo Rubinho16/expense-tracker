@@ -7,7 +7,7 @@ import { COLORS } from './categoryDefaults';
 import { formatMoney } from '../domain/money';
 import { closeDraft, commitRows, isValidatable } from '../import/accept';
 import {
-  acceptPairs, answerIncoming, applyTypeMapping, dismissPairs, pairSuggestions, csvDescription, incomingRows, incomingSuggestion, effectiveLevel, filterRows, guessKind, missingCategories, unknownTypes, type FileKind, needsCategory, renameRows, resolveFileCategories, sameDescriptionRows, setCategory,
+  acceptPairs, answerDups, answerIncoming, copyClassification, dupRows, dupSuggestion, similarToValidate, applyTypeMapping, dismissPairs, pairSuggestions, csvDescription, incomingRows, incomingSuggestion, effectiveLevel, filterRows, guessKind, missingCategories, unknownTypes, type FileKind, needsCategory, renameRows, resolveFileCategories, sameDescriptionRows, setCategory,
   setIncluded, setType, similarRows, stats,
   type Filter,
 } from '../import/draftOps';
@@ -48,6 +48,10 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<string[] | null>(null);
   const [similar, setSimilar] = useState<{ ids: string[]; categoryId: string; merchant: string } | null>(null);
+  /** Sugestão de categoria para as semelhantes, mostrada quando se fecha a ficha sem validar. */
+  const pendingSimilar = useRef<{ ids: string[]; categoryId: string; merchant: string } | null>(null);
+  /** Depois de validar uma linha: validar também as semelhantes? */
+  const [simValidate, setSimValidate] = useState<{ ids: string[]; row: DraftRow } | null>(null);
   const [openReasons, setOpenReasons] = useState<Set<string>>(new Set());
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmFinish, setConfirmFinish] = useState(false);
@@ -96,11 +100,14 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const unknown = useMemo(() => unknownTypes(draft), [draft]);
   const incoming = useMemo(() => incomingRows(draft), [draft]);
   const pairs = useMemo(() => pairSuggestions(draft), [draft]);
+  const dups = useMemo(() => dupRows(draft), [draft]);
+  const [dupAnswers, setDupAnswers] = useState<Record<string, boolean>>({});
+  const dupAnswerOf = (r: DraftRow) => dupAnswers[r.id] ?? dupSuggestion(r);
   const [pairOff, setPairOff] = useState<Set<string>>(new Set());
   const [partners, setPartners] = useState<Map<string, Transaction>>(new Map());
   useEffect(() => {
-    if (pairs.length) void listTransactions().then((txs) => setPartners(new Map(txs.map((x) => [x.id, x]))));
-  }, [pairs.length]);
+    if (pairs.length || dups.length) void listTransactions().then((txs) => setPartners(new Map(txs.map((x) => [x.id, x]))));
+  }, [pairs.length, dups.length]);
   const [answers, setAnswers] = useState<Record<string, { kind: 'income' | 'transfer'; from: string | null }>>({});
   const answerOf = (r: DraftRow) => answers[r.id] ?? { kind: incomingSuggestion(r), from: null };
   const [kinds, setKinds] = useState<Record<string, FileKind>>({});
@@ -149,20 +156,39 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const chooseCategory = (ids: string[], categoryId: string) => {
     const next = setCategory(draft, ids, categoryId);
     setDraft(next);
-    setEditing(null);
     if (ids.length === 1) {
+      // A ficha fica aberta (para validar aqui). A sugestão para as semelhantes aparece ao fechar sem validar.
       const row = next.rows.find((r) => r.id === ids[0])!;
       const sim = similarRows(next, row);
-      if (sim.length) setSimilar({ ids: sim.map((r) => r.id), categoryId, merchant: row.merchant });
+      pendingSimilar.current = sim.length ? { ids: sim.map((r) => r.id), categoryId, merchant: row.merchant } : null;
     } else {
+      setEditing(null);
       setSelected(new Set());
     }
+  };
+
+  const closeEditor = () => {
+    setEditing(null);
+    if (pendingSimilar.current) setSimilar(pendingSimilar.current);
+    pendingSimilar.current = null;
+  };
+
+  /** Valida uma linha e pergunta se quer validar também as semelhantes (mesmo comerciante). */
+  const validateOne = async (id: string) => {
+    const row = byId.get(id);
+    if (!row) return;
+    pendingSimilar.current = null;
+    setEditing(null);
+    const sim = similarToValidate(draft, row);
+    const ok = await validate([id]);
+    if (ok && sim.length) setSimValidate({ ids: sim.map((r) => r.id), row });
   };
 
   const openEditor = (ids: string[]) => {
     const row = ids.length === 1 ? byId.get(ids[0]) : undefined;
     setDescText(row ? row.description : '');
     setAsRule(false);
+    pendingSimilar.current = null;
     setEditing(ids);
   };
 
@@ -182,12 +208,16 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   };
 
   /** Passa as linhas (já classificadas) para a lista geral. As restantes ficam aqui em stand-by. */
-  const validate = async (ids: string[]) => {
-    if (busy) return;
+  /** Devolve true se a importação continua (sobram linhas). */
+  const validate = async (ids: string[], base: ImportDraft = draft): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     try {
-      const res = await commitRows(draft, ids, (r) => reasonText(r.reason, categories));
-      if (res.imported === 0 && res.duplicates === 0) return;
+      const res = await commitRows(base, ids, (r) => reasonText(r.reason, categories));
+      if (res.imported === 0 && res.duplicates === 0) {
+        if (base !== draft) setDraft(base);
+        return false;
+      }
       bumpData();
       void listRules().then(setCatRules);
       setSelected(new Set());
@@ -195,7 +225,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
         finished.current = true; // o rascunho já foi apagado: não voltar a guardá-lo
         setDraft(res.draft);
         setSummary({ imported: res.draft.validated ?? 0, dups: res.duplicates, rules: res.draft.rulesLearned ?? 0 });
-        return;
+        return false;
       }
       latest.current = res.draft;
       setDraft(res.draft);
@@ -209,6 +239,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
             ? t('v.toastValidatedOne')
             : t('v.toastValidated', { n: res.imported }),
       );
+      return true;
     } finally {
       setBusy(false);
     }
@@ -287,6 +318,49 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
           ⚠️ {t('v.warning', { from: w.fromDate, to: w.toDate, currency: w.currency })}
         </p>
       ))}
+
+      {dups.length > 0 && (
+        <section class="card missing-cats dup-ask" role="status">
+          <p><strong>{tn('dup.question', dups.length)}</strong></p>
+          {dups.slice(0, 30).map((r) => {
+            const o = r.dupAsk!.txId ? partners.get(r.dupAsk!.txId) : undefined;
+            return (
+              <div key={r.id} class="kind-row dup-row">
+                <span class="grow">
+                  <span class="block">{r.description}</span>
+                  <span class="muted small-text">
+                    {r.date} · {formatMoney(r.amount, r.currency, lang)} ·{' '}
+                    {r.dupAsk!.txId ? t('dup.matchTx', { desc: o?.description || '—' }) : tn('dup.matchFile', r.dupAsk!.sameInFile)}
+                  </span>
+                </span>
+                <select aria-label={r.description} value={dupAnswerOf(r) ? 'yes' : 'no'} onChange={(e) => setDupAnswers({ ...dupAnswers, [r.id]: e.currentTarget.value === 'yes' })}>
+                  <option value="no">{t('dup.no')}</option>
+                  <option value="yes">{t('dup.yes')}</option>
+                </select>
+              </div>
+            );
+          })}
+          {dups.length > 30 && <p class="muted small-text">…</p>}
+          <button
+            class="btn primary small"
+            onClick={() => {
+              setDraft(answerDups(draft, Object.fromEntries(dups.slice(0, 30).map((r) => [r.id, dupAnswerOf(r)]))));
+              setDupAnswers({});
+            }}
+          >
+            {t('dup.apply')}
+          </button>
+          <button
+            class="btn small dup-none"
+            onClick={() => {
+              setDraft(answerDups(draft, Object.fromEntries(dups.map((r) => [r.id, false]))));
+              setDupAnswers({});
+            }}
+          >
+            {tn('dup.noneAll', dups.length)}
+          </button>
+        </section>
+      )}
 
       {pairs.length > 0 && (
         <section class="card missing-cats pair-ask" role="status">
@@ -457,7 +531,8 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                     )}
                     <span class="muted small-text">{r.merchant}</span>
                     {r.pairWith && <span class="badge pairb">🔗 {t(r.amount > 0 ? 'pairs.fromLine' : 'pairs.toLine', { name: accName(r.counterAccountId ?? null) })}</span>}
-                    {r.possibleManualDuplicateId && (
+                    {r.dupAsk && <span class="badge warnb">🔍 {t('dup.pill')}</span>}
+                    {!r.dupAsk && r.possibleManualDuplicateId && (
                       <span class="badge warnb">{draft.duplicateScope === 'all' ? t('v.possibleDupAny') : t('v.possibleDup')}</span>
                     )}
                   </span>
@@ -486,7 +561,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                           class="pill validate"
                           disabled={busy || needsCategory(r)}
                           title={needsCategory(r) ? t('v.validateNeedsCategory') : undefined}
-                          onClick={() => void validate([r.id])}
+                          onClick={() => void validateOne(r.id)}
                         >
                           ✓ {t('v.validate')}
                         </button>
@@ -531,7 +606,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
       </footer>
 
       {editing && editRows.length > 0 && (
-        <Sheet title={single ? single.description : t('v.selected', { n: editRows.length })} onClose={() => setEditing(null)}>
+        <Sheet title={single ? single.description : t('v.selected', { n: editRows.length })} onClose={closeEditor}>
           <div class="form">
             {single && (
               <p class="muted small-text">
@@ -605,6 +680,16 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                 onSelect={(id) => chooseCategory(editing, id)}
               />
             </div>
+            {single && single.included && (
+              <button
+                class="btn primary sheet-validate"
+                disabled={busy || needsCategory(single)}
+                title={needsCategory(single) ? t('v.validateNeedsCategory') : undefined}
+                onClick={() => void validateOne(single.id)}
+              >
+                ✓ {t('v.validateThis')}
+              </button>
+            )}
             <button
               class="btn"
               onClick={() => {
@@ -616,6 +701,36 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
             >
               {single && !single.included ? t('v.include') : t('v.exclude')}
             </button>
+          </div>
+        </Sheet>
+      )}
+
+      {simValidate && (
+        <Sheet title={t('v.simTitle')} onClose={() => setSimValidate(null)}>
+          <div class="form">
+            <p>
+              {tn('v.simQuestion', simValidate.ids.length, {
+                merchant: simValidate.row.merchant,
+                what: simValidate.row.categoryId && catById.has(simValidate.row.categoryId)
+                  ? categoryLabel(catById, simValidate.row.categoryId)
+                  : t(`type.${simValidate.row.type}` as Key),
+              })}
+            </p>
+            <div class="actions">
+              <button
+                class="btn primary"
+                disabled={busy}
+                onClick={() => {
+                  const sv = simValidate;
+                  setSimValidate(null);
+                  const ids = sv.ids.filter((id) => latest.current.rows.some((r) => r.id === id));
+                  void validate(ids, copyClassification(latest.current, ids, sv.row));
+                }}
+              >
+                ✓ {tn('v.simYes', simValidate.ids.length)}
+              </button>
+              <button class="btn" onClick={() => setSimValidate(null)}>{t('v.simNo')}</button>
+            </div>
           </div>
         </Sheet>
       )}

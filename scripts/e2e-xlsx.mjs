@@ -1,5 +1,6 @@
 // E2E: modelo de importação e importação de Excel. Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
+import { afterUpload, answerDups, closeEditor } from './e2e-helpers.mjs';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,7 +73,7 @@ const filled = await writeXlsx(
   'historico.xlsx',
 );
 await page.setInputFiles('input[type=file]', filled);
-await page.waitForSelector('.counters');
+await afterUpload(page);
 let c = (await page.innerText('.counters')).replace(/\s+/g, ' ');
 ok(c.includes('5 linhas') && c.includes('3 alta') && c.includes('2 por classificar'), 'resumo: ' + c);
 ok((await page.locator('.vrow:has-text("Renda novembro")').innerText()).includes('Casa › Renda'), 'Renda novembro já vem em Casa › Renda');
@@ -105,7 +106,7 @@ const other = await writeXlsx(
 );
 await goto('/import');
 await page.setInputFiles('input[type=file]', other);
-await page.waitForSelector('.counters');
+await afterUpload(page);
 ok((await page.locator('.vrow:has-text("Pingo Doce")').innerText()).includes('Supermercado'), 'outro Excel com cabeçalhos parecidos também é lido');
 await page.click('.vfooter button:has-text("Descartar restantes")');
 await page.click('.sheet button:has-text("Descartar restantes")');
@@ -128,7 +129,7 @@ for (let i = 0; i < 1500; i++) {
 const bigPath = await writeXlsx(big, 'grande.xlsx');
 const t0 = Date.now();
 await page.setInputFiles('input[type=file]', bigPath);
-await page.waitForSelector('.counters', { timeout: 60000 });
+await afterUpload(page, null, 60000);
 const tRead = Date.now() - t0;
 c = (await page.innerText('.counters')).replace(/\s+/g, ' ');
 ok(c.includes('1500 linhas') && c.includes('1500 alta'), '1500 linhas lidas e classificadas em ' + tRead + ' ms: ' + c);
@@ -156,7 +157,7 @@ const typed = await writeXlsx(
 );
 await goto('/import');
 await page.setInputFiles('input[type=file]', typed);
-await page.waitForSelector('.counters');
+await afterUpload(page);
 ok((await page.locator('.vrow:has-text("Continente")').innerText()).includes('-42,10'), 'outcome → despesa negativa (-42,10)');
 ok((await page.locator('.vrow:has-text("Salary")').innerText()).includes('Receita'), 'income → receita');
 ok(!(await page.isVisible('.unknown-types')), 'income/outcome/investment são todos reconhecidos (sem perguntas)');
@@ -166,6 +167,7 @@ ok(etf.includes('Investimento') && etf.includes('-300,00') && etf.includes('📈
 await page.locator('.vrow:has-text("Salary") .pill.cat').click();
 await page.click('.sheet .chips button.chip:has-text("Casa")');
 await page.click('.sheet .subchips button.chip:has-text("Só Casa")');
+await closeEditor(page);
 await page.click('.vfooter .btn.primary:has-text("Validar todas as classificadas (5)")');
 await page.waitForSelector('.sheet:has-text("Importação concluída")');
 await page.click('.sheet button:has-text("Concluir")');
@@ -191,7 +193,7 @@ await page.click('.sheet button:has-text("Apagar as 5 transações")');
 await page.waitForSelector('.toast:has-text("5 transações apagadas")');
 await goto('/import');
 await page.setInputFiles('input[type=file]', typed);
-await page.waitForSelector('.counters');
+await afterUpload(page);
 ok((await page.innerText('.counters')).includes('0 duplicadas'), 'depois de apagar, o ficheiro volta a entrar sem duplicados');
 
 await browser.close();

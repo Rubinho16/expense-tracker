@@ -1,5 +1,6 @@
 // E2E: transferências entre contas (Fase D). Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
+import { afterUpload, answerDups, closeEditor } from './e2e-helpers.mjs';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,6 +32,7 @@ const importInto = async (path, account) => {
   await page.click(`.acc-list .row-btn:has-text("${account}")`);
   await page.click('button:has-text("Continuar")');
   await page.waitForSelector('.counters');
+  await answerDups(page);
 };
 const finishImport = async () => {
   await page.click('.vfooter .btn.primary:has-text("Validar todas as classificadas")');
@@ -69,10 +71,12 @@ ok(!(await page.isVisible('.pair-ask')), 'primeira conta: sem sugestões de par'
 for (const d of ['Para Casal Extra', 'Para Corretora']) {
   await page.locator(`.vrow:has-text("${d}") .pill.cat`).click();
   await page.click('.sheet button.chip:has-text("Supermercado")');
+  await closeEditor(page);
 }
 if (await page.locator('.vrow:has-text("Para Casal"):not(:has-text("Extra")) .pill.cat').count()) {
   await page.locator('.vrow:has-text("Para Casal"):not(:has-text("Extra")) .pill.cat').click();
   await page.click('.sheet button.chip:has-text("Supermercado")');
+  await closeEditor(page);
 }
 await finishImport();
 await page.waitForSelector('.tx-row:has-text("Para Casal")');
@@ -98,6 +102,7 @@ ok(await page.isVisible('.incoming-ask:has-text("Eu Outra Vez")'), 'a linha recu
 await page.click('.incoming-ask button:has-text("Aplicar")');
 await page.locator('.vrow:has-text("Mercadona") .pill.cat').click();
 await page.click('.sheet button.chip:has-text("Supermercado")');
+await closeEditor(page);
 await finishImport();
 await page.waitForSelector('.tx-row:has-text("Eu Mesmo")');
 ok((await row('Eu Mesmo')).includes('🔗') && (await row('Eu Mesmo')).includes('de Pessoal'), 'na lista: "Eu Mesmo" ligado, de Pessoal: ' + (await row('Eu Mesmo')));

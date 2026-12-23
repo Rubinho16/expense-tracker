@@ -15,7 +15,7 @@ import { BACKUP_APP_NAME, collectBackupData, countsOf, readBackup, restoreBackup
 import { commitRows } from '../src/import/accept';
 import { decodeCsv, REVOLUT_PROFILE } from '../src/import/csv';
 import { buildDraft } from '../src/import/draft';
-import { setCategory, needsCategory } from '../src/import/draftOps';
+import { answerDups, dupRows, setCategory, needsCategory } from '../src/import/draftOps';
 import { createCategory } from '../src/data/repository';
 
 const fixture = decodeCsv(new Uint8Array(readFileSync('fixtures/revolut-exemplo-testes.csv'))).text.replace(/\r\n/g, '\n');
@@ -34,7 +34,8 @@ const tx = (o: Partial<NewTransaction>): NewTransaction => ({
 
 /** Importa o ficheiro de testes inteiro (classificando o que falta) para uma conta. */
 async function importInto(accountId: string | null) {
-  const d = await buildDraft({ fileName: 'r.csv', text: fixture, profile: REVOLUT_PROFILE, accountId, language: 'pt-PT' });
+  const raw = await buildDraft({ fileName: 'r.csv', text: fixture, profile: REVOLUT_PROFILE, accountId, language: 'pt-PT' });
+  const d = answerDups(raw, Object.fromEntries(dupRows(raw).map((r) => [r.id, false])));
   const cat = (await createCategory({ name: `C${Math.random()}` })).id;
   const ready = setCategory(d, d.rows.filter(needsCategory).map((r) => r.id), cat);
   return { draft: d, res: await commitRows(ready, ready.rows.map((r) => r.id), reason) };

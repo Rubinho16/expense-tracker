@@ -17,7 +17,7 @@ type Phase =
   | { kind: 'pick' }
   | { kind: 'working' }
   | { kind: 'mapping'; fileName: string; text: string; detection: Detection }
-  | { kind: 'account'; fileName: string; text: string; profile: ImportProfile; table?: RawTable; accountId: string | null }
+  | { kind: 'account'; fileName: string; text: string; profile: ImportProfile; table?: RawTable; accountId: string | null | undefined }
   | { kind: 'validate'; draft: ImportDraft };
 
 export function ImportScreen() {
@@ -38,12 +38,11 @@ export function ImportScreen() {
     })();
   }, []);
 
-  /** Com contas criadas, pergunta para que conta é o ficheiro (sugere a última usada com este formato). */
+  /** Pergunta sempre de que conta é o ficheiro (ou nenhuma). Sugere a última conta usada com este formato. */
   const startWith = async (fileName: string, text: string, profile: ImportProfile, table?: RawTable) => {
-    if (!accounts.length) return build(fileName, text, profile, table, null);
     const saved = (await listProfiles()).find((p) => p.id === profile.id);
     const last = saved?.lastAccountId ?? profile.lastAccountId ?? null;
-    const accountId = last && accounts.some((a) => a.id === last) ? last : accounts[0].id;
+    const accountId = last && accounts.some((a) => a.id === last) ? last : undefined;
     setPhase({ kind: 'account', fileName, text, profile, table, accountId });
   };
 
@@ -103,8 +102,9 @@ export function ImportScreen() {
         <section class="card form">
           <p><strong>{t('acc.importQuestion')}</strong></p>
           <p class="muted small-text">{p.fileName}</p>
-          <AccountList accounts={accounts} selected={p.accountId} onPick={(id) => setPhase({ ...p, accountId: id })} />
-          <button class="btn primary" onClick={() => void build(p.fileName, p.text, p.profile, p.table, p.accountId)}>{t('acc.continue')}</button>
+          <AccountList accounts={accounts} selected={p.accountId} noneLabel={t('acc.importNone')} onPick={(id) => setPhase({ ...p, accountId: id })} />
+          {!accounts.length && <p class="muted small-text">{t('acc.importNoAccounts')}</p>}
+          <button class="btn primary" disabled={p.accountId === undefined} onClick={() => p.accountId !== undefined && void build(p.fileName, p.text, p.profile, p.table, p.accountId)}>{t('acc.continue')}</button>
         </section>
       </main>
     );

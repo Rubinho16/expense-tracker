@@ -1,5 +1,6 @@
 // E2E da importação de CSV (validação linha a linha). Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
+import { afterUpload, answerDups, closeEditor } from './e2e-helpers.mjs';
 import { fileURLToPath } from 'node:url';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,7 @@ const upload = async (file = FIXTURE) => {
   await page.click('button:has-text("Importar CSV")');
   await page.waitForSelector('input[type=file]', { state: 'attached' });
   await page.setInputFiles('input[type=file]', file);
-  await page.waitForSelector('.counters');
+  await afterUpload(page);
 };
 const txRows = () => page.locator('.tx-row').count();
 const toast = async () => (await page.locator('.toast').innerText()).replace(/\s+/g, ' ');
@@ -47,12 +48,16 @@ ok(!(await page.locator('.vrow:has-text("Top-up") .pill.validate').isDisabled())
 // 2. Classificar uma Mercadona + aplicar às semelhantes, depois validar só essa linha
 await page.locator('.vrow:has-text("Mercadona") .pill.cat').first().click();
 await page.click('.sheet button.chip:has-text("Supermercado")');
+await closeEditor(page);
 await page.waitForSelector('text=Aplicar Supermercado às outras 3 linhas de MERCADONA?');
 await page.click('.sheet button:has-text("Aplicar")');
 c = await counters();
 ok(c.includes('8 por classificar'), 'após aplicar: 8 por classificar: ' + c);
 await page.locator('.vrow:has-text("Mercadona") .pill.validate').first().click();
 await page.waitForSelector('.toast:has-text("validad")');
+await page.waitForSelector('.sheet:has-text("Transações semelhantes")');
+ok((await page.innerText('.sheet')).includes('Validar também as outras 3 transações de "MERCADONA" como Supermercado?'), 'pergunta se valida as 3 semelhantes');
+await page.click('.sheet button:has-text("Só esta")');
 ok((await toast()).includes('1 validada · 8 ficam em stand-by'), 'toast: ' + (await toast()));
 c = await counters();
 ok(c.includes('16 linhas') && c.includes('✔ 1 validadas'), 'a linha validada saiu da importação: ' + c);
@@ -77,6 +82,7 @@ await page.click('.counter:has-text("por classificar")');
 await page.check('.selectall input');
 await page.click('.bulkbar button:has-text("Categoria")');
 await page.click('.sheet button.chip:has-text("Casa")');
+await closeEditor(page);
 c = await counters();
 ok(c.includes('0 por classificar'), 'nenhuma por classificar: ' + c);
 await page.click('.counter:has-text("linhas")');
@@ -154,6 +160,7 @@ await page.click('.pending button:has-text("Continuar")');
 await page.waitForSelector('.counters');
 await page.locator('.vrow:has-text("Loja Um") .pill.cat').click();
 await page.click('.sheet button.chip:has-text("Lazer")');
+await closeEditor(page);
 await page.locator('.vrow:has-text("Loja Um") .pill.validate').click();
 await page.waitForSelector('.toast:has-text("validada")');
 await page.click('button[aria-label^="Sair"]');

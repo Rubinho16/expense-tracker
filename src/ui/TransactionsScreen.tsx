@@ -39,13 +39,13 @@ function matches(tx: Transaction, label: string, q: string): boolean {
     .every((w) => hay.includes(w));
 }
 
-/** Etiqueta do tipo na lista (as despesas não têm: são o caso normal). */
+/** Etiqueta do tipo na lista. */
 function typeTag(tx: Transaction, accById?: Map<string, Account>): string {
   const other = tx.counterAccountId ? accById?.get(tx.counterAccountId)?.name : undefined;
   if (tx.type === 'income') return t('type.income');
   if (tx.type === 'transfer') return `↔ ${t('type.transfer')}` + (other ? ` · ${t(tx.amount < 0 ? 'counter.to' : 'counter.from', { name: other })}` : '') + (tx.transferPairId ? ' 🔗' : '');
   if (tx.type === 'investment') return `📈 ${t('type.investment')}` + (other ? ` · ${other}` : '');
-  return tx.amount > 0 ? t('tx.refund') : '';
+  return tx.amount > 0 ? t('tx.refund') : t('type.expense');
 }
 
 function Row(props: { tx: Transaction; cat?: Category; label: string; account?: Account; accById?: Map<string, Account>; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {

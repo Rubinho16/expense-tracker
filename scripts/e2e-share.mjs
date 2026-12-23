@@ -1,5 +1,6 @@
 // E2E: a tua parte (Fase C). Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
+import { afterUpload, answerDups, closeEditor } from './e2e-helpers.mjs';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,6 +79,7 @@ await page.waitForSelector('text=Para que conta é este ficheiro?');
 await page.click('.acc-list .row-btn:has-text("Casal")');
 await page.click('button:has-text("Continuar")');
 await page.waitForSelector('.counters');
+await answerDups(page);
 ok((await page.locator('.vrow:has-text("Mercadona")').innerText()).includes('-25,00') && (await page.locator('.vrow:has-text("Mercadona")').innerText()).includes('de -50,00'), 'na validação: -25,00 (de -50,00)');
 const ask = await page.innerText('.incoming-ask');
 ok(ask.includes('Entrou dinheiro nesta conta em 2 linhas') && ask.includes('Eu Mesmo') && ask.includes('A Outra Pessoa'), 'pergunta sobre as 2 entradas');
@@ -90,6 +92,7 @@ ok(!(await page.isVisible('.incoming-ask')), 'respondido: a pergunta desaparece'
 ok((await page.locator('.vrow:has-text("Eu Mesmo")').innerText()).includes('500,00'), 'a transferência mostra o montante inteiro (500,00)');
 await page.locator('.vrow:has-text("Mercadona") .pill.cat').click();
 await page.click('.sheet button.chip:has-text("Supermercado")');
+await closeEditor(page);
 await page.click('.vfooter .btn.primary:has-text("Validar todas as classificadas (3)")');
 await page.waitForSelector('.sheet:has-text("Importação concluída")');
 await page.click('.sheet button:has-text("Concluir")');

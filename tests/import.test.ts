@@ -7,7 +7,8 @@ import { decodeCsv, detectFormat, findProfile, parseNumber, parseRows, readTable
 import { detectDateFormat, parseDateTime } from '../src/import/dates';
 import { buildDraft } from '../src/import/draft';
 import { closeDraft, commitRows, learnFromEdit, learnFromEdits } from '../src/import/accept';
-import { setCategory, setIncluded, setType, stats, filterRows, needsCategory, similarRows } from '../src/import/draftOps';
+import { answerDups, dupRows, setCategory, setIncluded, setType, stats, filterRows, needsCategory, similarRows } from '../src/import/draftOps';
+const notDups = (d: ImportDraft) => answerDups(d, Object.fromEntries(dupRows(d).map((r) => [r.id, false])));
 import { resetDbForTests, db } from '../src/data/db';
 import { createCategory, deleteDraft, getDraft, listRules, listTransactions, saveDraft, addTransaction } from '../src/data/repository';
 import type { CategoryRule, DraftRow, ImportDraft } from '../src/data/types';
@@ -333,7 +334,8 @@ describe('importação completa (critérios 5, 8, 9, 10, 11 e 15)', () => {
     expect(await getDraft()).toBeUndefined();
   });
 
-  const classifyAll = async (d: ImportDraft) => {
+  const classifyAll = async (d0: ImportDraft) => {
+    const d = notDups(d0);
     const cat = await createCategory({ name: 'Geral' });
     const sup = await createCategory({ name: 'Supermercado' });
     let out = setCategory(d, d.rows.filter(needsCategory).map((r) => r.id), cat.id);
@@ -447,7 +449,8 @@ describe('importação completa (critérios 5, 8, 9, 10, 11 e 15)', () => {
     const d = await build(same);
     expect(new Set(d.rows.map((r) => r.hash)).size).toBe(2);
     const sup = await createCategory({ name: 'C' });
-    const res = await accept(setCategory(d, d.rows.map((r) => r.id), sup.id));
+    expect(dupRows(d).length).toBe(2);
+    const res = await accept(setCategory(notDups(d), d.rows.map((r) => r.id), sup.id));
     expect(res.finished).toBe(true);
     expect(await getDraft()).toBeUndefined();
     expect((await build(same)).rows.every((r) => r.origin === 'duplicate')).toBe(true);

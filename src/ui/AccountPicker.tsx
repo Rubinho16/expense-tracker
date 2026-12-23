@@ -4,7 +4,8 @@ import type { Account } from '../data/types';
 import { Sheet } from './Sheet';
 
 /** Lista de contas para escolher (inclui "Sem conta"). */
-export function AccountList(props: { accounts: Account[]; selected: string | null; onPick: (id: string | null) => void }) {
+/** selected undefined = nada escolhido ainda. noneLabel substitui "Sem conta". */
+export function AccountList(props: { accounts: Account[]; selected: string | null | undefined; onPick: (id: string | null) => void; noneLabel?: string }) {
   return (
     <div class="acc-list" role="radiogroup" aria-label={t('acc.title')}>
       {props.accounts.map((a) => (
@@ -13,7 +14,7 @@ export function AccountList(props: { accounts: Account[]; selected: string | nul
         </button>
       ))}
       <button type="button" role="radio" aria-checked={props.selected === null} class={'row-btn' + (props.selected === null ? ' selected' : '')} onClick={() => props.onPick(null)}>
-        <span class="dot" style={{ background: '#94a3b8' }}>·</span> <span class="muted">{t('acc.none')}</span>
+        <span class="dot" style={{ background: '#94a3b8' }}>·</span> <span class="muted">{props.noneLabel ?? t('acc.none')}</span>
       </button>
     </div>
   );

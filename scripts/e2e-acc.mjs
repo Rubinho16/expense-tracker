@@ -1,5 +1,6 @@
 // E2E: contas (Fase B). Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
+import { afterUpload, answerDups, closeEditor } from './e2e-helpers.mjs';
 import { fileURLToPath } from 'node:url';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
@@ -97,6 +98,7 @@ const importTo = async (accName) => {
   await page.click(`.acc-list .row-btn:has-text("${accName}")`);
   await page.click('button:has-text("Continuar")');
   await page.waitForSelector('.counters');
+  await answerDups(page);
 };
 await importTo('Dia a dia');
 ok((await page.innerText('.screen-head')).includes('Dia a dia'), 'a validação mostra a conta');
@@ -104,6 +106,7 @@ await page.click('.counter:has-text("por classificar")');
 await page.check('.selectall input');
 await page.click('.bulkbar button:has-text("Categoria")');
 await page.click('.sheet button.chip:has-text("Supermercado")');
+await closeEditor(page);
 await page.click('.counter:has-text("linhas")');
 await page.click('.vfooter .btn.primary');
 await page.waitForSelector('.vfooter .btn.primary:has-text("Concluir importação")');
@@ -123,6 +126,7 @@ ok(await page.isVisible('.acc-list .row-btn.selected:has-text("Dia a dia")'), 's
 await page.click('.acc-list .row-btn:has-text("Partilhada")');
 await page.click('button:has-text("Continuar")');
 await page.waitForSelector('.counters');
+await answerDups(page);
 const c = (await page.innerText('.counters')).replace(/\s+/g, ' ');
 ok(c.includes('0 duplicadas'), 'noutra conta, as linhas não são duplicadas: ' + c);
 ok((await page.innerText('.warn')).includes('já existem na conta "Dia a dia"'), 'aviso: o ficheiro parece ser de outra conta');

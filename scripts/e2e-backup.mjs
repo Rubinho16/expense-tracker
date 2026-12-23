@@ -1,5 +1,6 @@
 // E2E de exportar, partilhar, restaurar e lembrete. Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
+import { afterUpload, answerDups, closeEditor } from './e2e-helpers.mjs';
 import { fileURLToPath } from 'node:url';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,11 +37,12 @@ async function seed(page) {
   await page.click('button:has-text("Criar 2")');
   await page.click('button:has-text("Importar CSV")');
   await page.setInputFiles('input[type=file]', FIXTURE);
-  await page.waitForSelector('.counters');
+  await afterUpload(page);
   await page.click('.counter:has-text("por classificar")');
   await page.check('.selectall input');
   await page.click('.bulkbar button:has-text("Categoria")');
   await page.click('.sheet button.chip:has-text("Casa")');
+  await closeEditor(page);
   await page.click('.counter:has-text("linhas")');
   await page.click('.vfooter .btn.primary');
   await page.waitForSelector('.vfooter .btn.primary:has-text("Concluir importação")');

@@ -1,5 +1,6 @@
 // E2E das regras de descrição. Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
+import { afterUpload, answerDups, closeEditor } from './e2e-helpers.mjs';
 import { fileURLToPath } from 'node:url';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,7 @@ const upload = async (file) => {
   await goto('/');
   await page.click('button:has-text("Importar CSV")');
   await page.setInputFiles('input[type=file]', file);
-  await page.waitForSelector('.counters');
+  await afterUpload(page);
 };
 
 await page.goto(APP);
@@ -82,10 +83,12 @@ ok((await page.locator('.vrow .v-title:text-is("Pequeno-almoço")').count()) ===
 // 5. Classificar e validar a Renda e o Pequeno-almoço
 await page.locator('.vrow:has-text("Renda") .pill.cat').click();
 await page.click('.sheet button.chip:has-text("Casa")');
+await closeEditor(page);
 await page.locator('.vrow:has-text("Renda") .pill.validate').click();
 await page.waitForSelector('.toast:has-text("validada")');
 await page.locator('.vrow:has-text("Pequeno-almoço") .pill.cat').click();
 await page.click('.sheet button.chip:has-text("Restaurantes")');
+await closeEditor(page);
 await page.locator('.vrow:has-text("Pequeno-almoço") .pill.validate').click();
 await page.waitForSelector('.toast:has-text("2 validada")', { timeout: 3000 }).catch(() => {});
 await page.click('button[aria-label^="Sair"]');

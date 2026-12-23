@@ -7,7 +7,7 @@ import { normalizeMerchant } from '../domain/merchant';
 
 /** A linha ainda precisa de uma decisão: categoria, ou o que significa o Tipo do ficheiro. */
 export const needsCategory = (r: DraftRow): boolean =>
-  r.included && (!!r.typeRawUnknown || !!r.incomingAsk || (usesCategory(r.type) && !r.categoryId));
+  r.included && (!!r.typeRawUnknown || !!r.incomingAsk || !!r.dupAsk || (usesCategory(r.type) && !r.categoryId));
 
 export const effectiveLevel = (r: DraftRow): ConfidenceLevel => (needsCategory(r) ? 'low' : r.level);
 
@@ -312,6 +312,31 @@ function answerOne(r: DraftRow, kind: 'income' | 'transfer', from: string | null
 export function answerIncoming(d: ImportDraft, answers: Record<string, { kind: 'income' | 'transfer'; from?: string | null }>, cats: Category[]): ImportDraft {
   const byId = new Map(cats.map((c) => [c.id, c]));
   return { ...d, rows: d.rows.map((r) => (r.incomingAsk && answers[r.id] ? answerOne(r, answers[r.id].kind, answers[r.id].from ?? null, byId) : r)) };
+}
+
+/* ───────────── Possíveis duplicados (mesma data e valor) ───────────── */
+export const dupRows = (d: ImportDraft): DraftRow[] => d.rows.filter((r) => r.included && r.dupAsk);
+/** Sugestão: igual a uma transação já registada = duplicada; iguais só dentro do ficheiro = não. */
+export const dupSuggestion = (r: DraftRow): boolean => !!r.dupAsk?.txId;
+/** true = é duplicada (a linha fica ignorada); false = não é (segue para validação). */
+export function answerDups(d: ImportDraft, answers: Record<string, boolean>): ImportDraft {
+  return {
+    ...d,
+    rows: d.rows.map((r) => {
+      if (!(r.id in answers) || !r.dupAsk) return r;
+      const next = { ...r, included: answers[r.id] ? false : r.included };
+      delete next.dupAsk;
+      return next;
+    }),
+  };
+}
+/** Outras linhas por validar do mesmo comerciante e sentido (para "validar também as semelhantes"). */
+export const similarToValidate = (d: ImportDraft, row: DraftRow): DraftRow[] =>
+  d.rows.filter((r) => r.id !== row.id && r.included && !r.isFee && !r.dupAsk && !r.pairSuggestion && r.merchant === row.merchant && Math.sign(r.amount) === Math.sign(row.amount));
+/** Dá às linhas o tipo e a categoria da linha validada. */
+export function copyClassification(d: ImportDraft, ids: string[], row: DraftRow): ImportDraft {
+  const typed = setType(d, ids, row.type);
+  return usesCategory(row.type) && row.categoryId ? setCategory(typed, ids, row.categoryId) : typed;
 }
 
 /* ───────────── Transferências entre contas (sugestões de par) ───────────── */

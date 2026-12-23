@@ -42,7 +42,7 @@ ok(true, 'transferência guardada sem categoria (não é obrigatória)');
 
 // 2. A lista mostra o tipo
 const row = async (d) => (await page.locator(`.tx-row:has-text("${d}")`).innerText()).replace(/\s+/g, ' ');
-ok(!(await row('Compras')).includes('Despesa') && (await row('Compras')).includes('-12,50'), 'despesa: sem etiqueta, montante negativo');
+ok((await row('Compras')).includes('Despesa') && (await row('Compras')).includes('-12,50'), 'despesa: etiqueta "Despesa", montante negativo');
 ok((await row('Salário')).includes('Receita') && (await row('Salário')).includes('1500,00'), 'receita: etiqueta "Receita", montante positivo');
 ok((await row('Para a poupança')).includes('Transferência') && (await row('Para a poupança')).includes('-300,00'), 'transferência: etiqueta e montante (saída)');
 ok((await row('ETF mensal')).includes('Investimento') && (await row('ETF mensal')).includes('-250,00'), 'investimento: etiqueta 📈 Investimento e montante (saída)');

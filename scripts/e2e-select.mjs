@@ -1,5 +1,6 @@
 // E2E da seleção múltipla, filtros e apagar em lote. Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
+import { afterUpload, answerDups, closeEditor } from './e2e-helpers.mjs';
 import { fileURLToPath } from 'node:url';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
@@ -27,15 +28,17 @@ await page.click('button.chip:has-text("Lazer")');
 await page.click('button:has-text("Criar 3")');
 await page.click('button:has-text("Importar CSV")');
 await page.setInputFiles('input[type=file]', FIXTURE);
-await page.waitForSelector('.counters');
+await afterUpload(page);
 await page.locator('.vrow:has-text("Mercadona") .pill.cat').first().click();
 await page.click('.sheet button.chip:has-text("Supermercado")');
+await closeEditor(page);
 await page.click('.sheet button:has-text("Aplicar")');
 // o resto vai para "Lazer" e valida-se tudo; depois conclui-se a importação
 await page.click('.counter:has-text("por classificar")');
 await page.check('.selectall input');
 await page.click('.bulkbar button:has-text("Categoria")');
 await page.click('.sheet button.chip:has-text("Lazer")');
+await closeEditor(page);
 await page.click('.counter:has-text("linhas")');
 await page.click('.vfooter .btn.primary');
 await page.waitForSelector('.vfooter .btn.primary:has-text("Concluir importação")');
@@ -152,6 +155,7 @@ await page.click('button[aria-label="Selecionar várias"]');
 await page.click('.selbar button:has-text("Selecionar todas (4)")');
 await page.click('.selbar button:has-text("Categoria")');
 await page.click('.sheet button.chip:has-text("Casa")');
+await closeEditor(page);
 await page.waitForSelector('.toast:has-text("Categoria alterada em 4 transações")');
 ok(!(await page.isVisible('.selbar')), 'categoria alterada em 4 transações');
 await page.fill('input.search', '');
@@ -174,6 +178,7 @@ await page.click('button[aria-label="Selecionar várias"]');
 await page.click('.selbar button:has-text("Selecionar todas (4)")');
 await page.click('.selbar button:has-text("Categoria")');
 await page.click('.sheet button.chip:has-text("Casa")');
+await closeEditor(page);
 await page.waitForSelector('.toast:has-text("Categoria alterada")');
 await page.evaluate(() => (location.hash = '/rules'));
 await page.waitForSelector('h1:has-text("Regras aprendidas")');
