@@ -17,6 +17,8 @@ import { parseAmount } from '../domain/money';
 import { maxAllowedDate, validateManual, type FormError } from '../domain/validation';
 import { bumpData, changeSettings, navigate, showToast, useApp } from './store';
 import { AccountPicker } from './AccountPicker';
+import { ShareInput } from './ShareInput';
+import { formatMoney as fmt } from '../domain/money';
 import { CategoryChips } from './CategoryChips';
 import { CurrencyPicker } from './CurrencyPicker';
 import { MicButton } from './MicButton';
@@ -47,6 +49,13 @@ export function TransactionForm(props: { editId?: string }) {
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [type, setType] = useState<TxType>('expense');
   const [accountId, setAccountId] = useState<string | null>(() => (props.editId ? null : defaultAccount()));
+  const shareOfAccount = (id: string | null) => (id ? (accounts.find((a) => a.id === id)?.share ?? 1) : 1);
+  const [share, setShare] = useState<number>(() => (props.editId ? 1 : shareOfAccount(defaultAccount())));
+  // Mudar de conta passa a parte da conta nova.
+  const pickAccount = (id: string | null) => {
+    setAccountId(id);
+    setShare(shareOfAccount(id));
+  };
   const [description, setDescription] = useState('');
   const [errors, setErrors] = useState<FormError[]>([]);
   const [busy, setBusy] = useState(false);
@@ -70,6 +79,7 @@ export function TransactionForm(props: { editId?: string }) {
       setCategoryId(tx.categoryId);
       setType(tx.type);
       setAccountId(tx.accountId ?? null);
+      setShare(tx.share ?? 1);
       setDescription(tx.description);
     });
   }, [props.editId]);
@@ -90,7 +100,7 @@ export function TransactionForm(props: { editId?: string }) {
     setErrors(errs);
     if (errs.length) return null;
     const quote = await getQuote(currency, date);
-    return { input: { amountAbs: amount!, currency, date, categoryId: usesCategory(type) ? categoryId : null, description, type, accountId }, quote };
+    return { input: { amountAbs: amount!, currency, date, categoryId: usesCategory(type) ? categoryId : null, description, type, accountId, share }, quote };
   };
 
   const save = async (another: boolean) => {
@@ -190,10 +200,19 @@ export function TransactionForm(props: { editId?: string }) {
           </div>
           {accounts.length > 0 && (
             <div class="acc-row">
-              <AccountPicker accounts={accounts} value={accountId} onChange={setAccountId} />
+              <AccountPicker accounts={accounts} value={accountId} onChange={pickAccount} />
             </div>
           )}
         </div>
+
+        {usesCategory(type) && (editing || share !== 1 || shareOfAccount(accountId) !== 1) && (
+        <div class="share-box">
+          <ShareInput value={share} onChange={setShare} />
+          {share !== 1 && parseAmount(amountText) !== null && (
+            <p class="muted small-text">{t('share.forYou', { amount: fmt(Math.round((parseAmount(amountText) ?? 0) * share * 100) / 100, currency, getLanguage()) })}</p>
+          )}
+        </div>
+        )}
 
         <div>
           <div class="label">{t('form.type')}</div>

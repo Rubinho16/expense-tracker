@@ -6,6 +6,7 @@ import writeExcelFile from 'write-excel-file/browser';
 import type { Account, Category, Transaction } from '../data/types';
 import { round2 } from '../domain/money';
 import { rootId, treeOrder, topCategories } from '../domain/categories';
+import { myBase, shareOf } from '../domain/share';
 
 export interface XlsxLabels {
   sheetTransactions: string;
@@ -23,6 +24,8 @@ export interface XlsxLabels {
   rate: string;
   source: string;
   account: string;
+  share: string;
+  myEur: string;
   types: { expense: string; income: string; investment: string; transfer: string };
   sources: { manual: string; csv: string };
   noCategory: string;
@@ -80,7 +83,7 @@ export function summarize(
     const m = t.date.slice(0, 7);
     const g = groupOf(t.categoryId);
     const row = grid.get(g) ?? {};
-    row[m] = (row[m] ?? 0) + sign * t.amountBase;
+    row[m] = (row[m] ?? 0) + sign * myBase(t); // a parte do utilizador
     grid.set(g, row);
   }
   const rows = categoryOrder
@@ -116,7 +119,7 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
   // Folha 1: Transações (datas e montantes como valores reais; cabeçalho fixo e filtros ativos)
   const sorted = [...transactions].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   const txData: Cell[][] = [
-    [L.date, L.description, L.merchant, L.category, L.subcategory, L.type, L.amount, L.currency, L.amountEur, L.rate, L.source, L.account].map(head),
+    [L.date, L.description, L.merchant, L.category, L.subcategory, L.type, L.amount, L.currency, L.amountEur, L.rate, L.source, L.account, L.share, L.myEur].map(head),
     ...sorted.map((t): Cell[] => [
       { value: isoToExcelDate(t.date), format: DATE },
       t.description,
@@ -130,6 +133,8 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
       { value: t.fxRate, format: '0.0000' },
       L.sources[t.source],
       t.accountId ? (accName.get(t.accountId) ?? '') : '',
+      { value: shareOf(t), format: '0%' },
+      money(myBase(t)),
     ]),
   ];
 
@@ -150,7 +155,7 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
     ...(() => {
       const inv = transactions.filter((t) => t.type === 'investment');
       if (!inv.length) return [] as Cell[][];
-      const per = months.map((m) => round2(inv.filter((t) => t.date.startsWith(m)).reduce((s, t) => s - t.amountBase, 0)));
+      const per = months.map((m) => round2(inv.filter((t) => t.date.startsWith(m)).reduce((s, t) => s - myBase(t), 0)));
       return [
         [head(L.investments)],
         [head(''), ...months.map(head), head(L.total)],
@@ -176,9 +181,9 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
     {
       sheet: L.sheetTransactions,
       data: txData as never,
-      columns: widths(12, 34, 24, 18, 18, 14, 14, 9, 14, 10, 10, 18),
+      columns: widths(12, 34, 24, 18, 18, 14, 14, 9, 14, 10, 10, 18, 8, 14),
       stickyRowsCount: 1,
-      autoFilter: filterRange(txData, 12),
+      autoFilter: filterRange(txData, 14),
     },
     { sheet: L.sheetSummary, data: summaryData as never, columns: widths(24, ...months.map(() => 13), 14), stickyRowsCount: 0 },
     { sheet: L.sheetCategories, data: catData as never, columns: widths(24, 22, 8, 10, 8, 13), stickyRowsCount: 1, autoFilter: filterRange(catData, 6) },

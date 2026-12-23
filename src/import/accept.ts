@@ -48,6 +48,8 @@ export async function commitRows(draft: ImportDraft, ids: string[], reasonText: 
     const txs: Transaction[] = toSave.map((r) => ({
       id: newId(),
       accountId,
+      share: r.share ?? 1,
+      ...(r.counterAccountId ? { counterAccountId: r.counterAccountId } : {}),
       date: r.date,
       completedDate: r.completedDate,
       amount: r.amount,

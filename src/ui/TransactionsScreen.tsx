@@ -8,6 +8,7 @@ import {
 import { learnFromEdits } from '../import/accept';
 import { todayIso, addDays, now } from '../domain/clock';
 import { backupReminder } from '../export/reminder';
+import { myAmount, myBase } from '../domain/share';
 import { categoryLabel, treeOrder, withDescendants } from '../domain/categories';
 import { formatDay, formatMoney } from '../domain/money';
 import { bumpData, changeSettings, navigate, showToast, useApp } from './store';
@@ -29,7 +30,7 @@ function dayLabel(iso: string): string {
 }
 
 function matches(tx: Transaction, label: string, q: string): boolean {
-  const hay = [tx.description, tx.originalDescription ?? '', tx.merchant ?? '', label, t(`type.${tx.type}` as const), String(Math.abs(tx.amount)), tx.date].join(' ').toLocaleLowerCase();
+  const hay = [tx.description, tx.originalDescription ?? '', tx.merchant ?? '', label, t(`type.${tx.type}` as const), String(Math.abs(myAmount(tx))), tx.date].join(' ').toLocaleLowerCase();
   return q
     .toLocaleLowerCase()
     .split(/\s+/)
@@ -74,11 +75,11 @@ function Row(props: { tx: Transaction; cat?: Category; label: string; account?: 
           )}
         </span>
         <span class="tx-amount">
-          <span class={tx.amount > 0 ? 'pos' : ''}>{formatMoney(tx.amount, tx.currency, lang)}</span>
+          <span class={tx.amount > 0 ? 'pos' : ''}>{formatMoney(myAmount(tx), tx.currency, lang)}</span>
           {tx.currency !== 'EUR' && (
             <span class="muted small-text">
               {tx.fxPending && <span title={t('tx.fxPending')} aria-label={t('tx.fxPending')}>⏳ </span>}
-              {tx.fxRate > 0 ? `≈ ${formatMoney(tx.amountBase, 'EUR', lang)}` : '—'}
+              {tx.fxRate > 0 ? `≈ ${formatMoney(myBase(tx), 'EUR', lang)}` : '—'}
             </span>
           )}
         </span>

@@ -1,5 +1,5 @@
 import { usesCategory, type DraftRow, type ImportDraft, type ImportProfile, type Language, type Transaction } from '../data/types';
-import { findExistingHashes, hashesInOtherAccounts, listCategories, listDescriptionRules, listManualTransactions, listRules, listTransactions } from '../data/repository';
+import { findExistingHashes, hashesInOtherAccounts, listAccounts, listCategories, listDescriptionRules, listManualTransactions, listRules, listTransactions } from '../data/repository';
 import { categoryLabel, resolveCategoryName } from '../domain/categories';
 import { classify, typeHint } from '../domain/classify';
 import { nowIso, todayIso } from '../domain/clock';
@@ -59,6 +59,9 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
   // repetir transações já importadas, por isso compara-se com todas.
   const duplicateScope: 'manual' | 'all' = profile.id === 'revolut' ? 'manual' : 'all';
   const accountId = args.accountId ?? null;
+  const account = accountId ? (await listAccounts()).find((a) => a.id === accountId) : undefined;
+  const share = account?.share ?? 1;
+  const incomingAs = account?.incomingAs ?? 'income';
   const dupIndex = duplicateIndex(
     duplicateScope === 'manual' ? (await listManualTransactions()).filter((t) => (t.accountId ?? null) === accountId) : await listTransactions(),
   );
@@ -109,6 +112,15 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
     // Tipo do ficheiro que a app não conhece: fica por decidir (não é validada até o utilizador escolher).
     const unknownType = o.isFee ? null : (p.typeUnknown ?? null);
     if (unknownType) c = { ...c, confidence: 0.2, level: 'low', reason: { key: 'reason.unknownFileType', params: { type: unknownType } } };
+    // Dinheiro que entra (não é reembolso nem tipo imposto pelo ficheiro/CSV): segue a opção da conta.
+    let incomingAsk = false;
+    const incoming = !o.isFee && !unknownType && o.amount > 0 && !c.typeForced && !explicit && c.type !== 'expense';
+    if (incoming && incomingAs === 'transfer') {
+      c = { ...c, type: 'transfer', categoryId: null, confidence: 0.9, level: 'high', reason: { key: 'reason.accountIncoming' } };
+    } else if (incoming && incomingAs === 'ask') {
+      incomingAsk = true;
+      c = { ...c, confidence: 0.2, level: 'low', reason: { key: 'reason.incomingAsk' } };
+    }
     const quote = await getQuote(p.currency, p.date, today);
     const origin: DraftRow['origin'] = existing.has(o.hash) ? 'duplicate' : p.state && ignoreStates.has(p.state) ? 'ignored' : 'ok';
     return {
@@ -140,6 +152,8 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
       reason: c.reason,
       hash: o.hash,
       ...(unknownType ? { typeRawUnknown: unknownType } : {}),
+      ...(incomingAsk ? { incomingAsk: true } : {}),
+      share,
       possibleManualDuplicateId: origin === 'ok' && !o.isFee ? possibleDuplicate({ amount: o.amount, currency: p.currency, date: p.date }, dupIndex) : null,
       ...(fileCategory ? { fileCategory } : {}),
     };

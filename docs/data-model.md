@@ -20,6 +20,9 @@ Esquema atual: **versão 5** (`SCHEMA_VERSION`).
 - `amount`: moeda original. **Negativo = despesa**, positivo = entrada ou reembolso. `amountBase` segue o mesmo sinal, em EUR.
 - Ids: UUID v4 (`crypto.randomUUID()`).
 
+## Valores do utilizador (contas partilhadas)
+`amount` e `amountBase` são sempre o **total** que o banco mostra. O que conta para o utilizador é `myBase(tx)` = `amountBase × share` para despesas e receitas; transferências e investimentos contam pelo montante inteiro (`src/domain/share.ts`). **Os relatórios devem somar `myBase`.**
+
 ## Tipos de movimento
 | Tipo | Sinal | Para somar |
 |---|---|---|
@@ -39,6 +42,8 @@ Esquema atual: **versão 5** (`SCHEMA_VERSION`).
 |---|---|---|
 | id | string | UUID |
 | accountId | string \| null (opcional) | Conta. null ou ausente = sem conta |
+| share | number (opcional, 0 a 1) | Parte do utilizador. Ausente = 1. Só se aplica a despesas e receitas |
+| counterAccountId | string \| null (opcional) | A outra conta numa transferência (origem de uma entrada) ou investimento |
 | date | string | `YYYY-MM-DD`. No CSV Revolut é a data de `Started Date` (nunca `Completed Date`, que muda despesas de mês) |
 | completedDate | string \| null (opcional) | Só CSV: data de conclusão no banco. Nunca usar para agrupar por mês |
 | amount | number | Moeda original, com sinal |
@@ -60,7 +65,9 @@ Esquema atual: **versão 5** (`SCHEMA_VERSION`).
 Índices: `id, order`
 `{ id, name, icon, color, currency, share, incomingAs, isInvestment, order, createdAt, updatedAt }`
 - Só existem as contas que o utilizador cria (a app não cria contas sozinha). Nomes únicos, sem distinguir maiúsculas.
-- `share` (parte do utilizador, 0 a 1), `incomingAs` (`income` | `transfer` | `ask`) e `isInvestment` são usados nas fases C e D (ver `docs/spec-contas-investimentos.md`). Por agora: 1, `income`, false.
+- `share`: parte do utilizador (0 a 1). Ao importar ou registar, a transação recebe a parte da conta; mudar a parte da conta só altera as transações antigas se o utilizador pedir.
+- `incomingAs`: o que é o dinheiro que entra (`income`, `transfer`, ou `ask` = perguntar na importação).
+- `isInvestment`: usado na Fase D.
 - Apagar uma conta: as transações vão para outra conta, ficam sem conta, ou são apagadas (escolha do utilizador).
 - Para filtrar: `listTransactions({ accountIds: [id, null] })` (null = sem conta).
 

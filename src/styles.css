@@ -371,3 +371,15 @@ input[type='search'], input[type='date'] {
 .selbar::-webkit-scrollbar { display: none; }
 .selbar .btn { flex: none; white-space: nowrap; }
 .screen.selecting { padding-bottom: 130px; }
+
+/* ---- A tua parte ---- */
+.share-input { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.share-input .label { margin: 0; }
+.share-input .seg { gap: 6px; flex-wrap: nowrap; }
+.share-input .pct { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: var(--radius); padding: 0 8px; min-height: 36px; color: var(--muted); }
+.share-input .pct.on { border-color: var(--primary); color: var(--text); }
+.share-input .pct input { width: 3.2em; border: 0; background: none; font: inherit; color: inherit; text-align: right; outline: none; padding: 0; min-height: 0; margin: 0; }
+.share-box p { margin: 6px 0 0; }
+.incoming-row { flex-wrap: wrap; }
+.incoming-row .grow { flex: 1 1 100%; }
+.incoming-row select { flex: 1 1 45%; }

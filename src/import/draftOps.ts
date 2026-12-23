@@ -6,7 +6,8 @@ import { descKey, findDescriptionRule } from '../domain/descriptionRules';
 import { normalizeMerchant } from '../domain/merchant';
 
 /** A linha ainda precisa de uma decisão: categoria, ou o que significa o Tipo do ficheiro. */
-export const needsCategory = (r: DraftRow): boolean => r.included && (!!r.typeRawUnknown || (usesCategory(r.type) && !r.categoryId));
+export const needsCategory = (r: DraftRow): boolean =>
+  r.included && (!!r.typeRawUnknown || !!r.incomingAsk || (usesCategory(r.type) && !r.categoryId));
 
 export const effectiveLevel = (r: DraftRow): ConfidenceLevel => (needsCategory(r) ? 'low' : r.level);
 
@@ -64,7 +65,7 @@ export const setCategory = (d: ImportDraft, ids: string[], categoryId: string): 
   map(d, ids, (r) => ({ ...dropFileCategory(r), categoryId, confidence: 1, level: 'high', reason: { ...manual } }));
 
 export const setType = (d: ImportDraft, ids: string[], type: TxType): ImportDraft =>
-  map(d, ids, (r) => r.typeRawUnknown ? applyKind(r, type, null) : ({
+  map(d, ids, (r) => r.typeRawUnknown ? applyKind(r, type, null) : r.incomingAsk ? answerOne(r, type === 'transfer' ? 'transfer' : 'income', null, null) : ({
     ...(!usesCategory(type) ? dropFileCategory(r) : r),
     type,
     typeTouched: true,
@@ -287,4 +288,27 @@ export function applyTypeMapping(d: ImportDraft, mapping: Record<string, FileKin
       return kind ? applyKind(r, kind, byId) : r;
     }),
   };
+}
+
+/* ───────────── Entradas numa conta com "perguntar sempre" ───────────── */
+
+export const incomingRows = (d: ImportDraft): DraftRow[] => d.rows.filter((r) => r.incomingAsk && r.included);
+
+/** Sugestão: o tipo que a app já aprendeu para este remetente (ou transferência, por defeito). */
+export const incomingSuggestion = (r: DraftRow): 'income' | 'transfer' => (r.type === 'income' && r.categoryId ? 'income' : 'transfer');
+
+function answerOne(r: DraftRow, kind: 'income' | 'transfer', from: string | null, byId: Map<string, Category> | null): DraftRow {
+  const next: DraftRow = { ...r, typeTouched: true, typeForced: false };
+  delete next.incomingAsk;
+  if (kind === 'transfer') return { ...next, type: 'transfer', categoryId: null, counterAccountId: from, confidence: 1, level: 'high', reason: { key: 'reason.manual' } };
+  const withCat = { ...next, type: 'income' as const };
+  if (withCat.categoryId)
+    return { ...withCat, confidence: 1, level: 'high', reason: byId ? { key: 'reason.fromFile', params: { name: categoryLabel(byId, withCat.categoryId) } } : { key: 'reason.manual' } };
+  return { ...withCat, confidence: 0.2, level: 'low', reason: { key: 'reason.manual' } };
+}
+
+/** Responde à pergunta das entradas: receita (fica a precisar de categoria, se não tiver) ou transferência de outra conta. */
+export function answerIncoming(d: ImportDraft, answers: Record<string, { kind: 'income' | 'transfer'; from?: string | null }>, cats: Category[]): ImportDraft {
+  const byId = new Map(cats.map((c) => [c.id, c]));
+  return { ...d, rows: d.rows.map((r) => (r.incomingAsk && answers[r.id] ? answerOne(r, answers[r.id].kind, answers[r.id].from ?? null, byId) : r)) };
 }

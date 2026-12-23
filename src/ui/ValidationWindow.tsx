@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { t, getLanguage, type Key } from '../i18n';
+import { t, tn, getLanguage, type Key } from '../i18n';
 import { TX_TYPES, type Account, type CategoryRule, type DraftRow, type ImportDraft } from '../data/types';
 import { categoryUsageCounts, createCategory, deleteDraft, listCategories, listRules, saveDraft, upsertDescriptionRule } from '../data/repository';
 import { suggestEmoji } from '../domain/emoji';
@@ -7,7 +7,7 @@ import { COLORS } from './categoryDefaults';
 import { formatMoney } from '../domain/money';
 import { closeDraft, commitRows, isValidatable } from '../import/accept';
 import {
-  applyTypeMapping, csvDescription, effectiveLevel, filterRows, guessKind, missingCategories, unknownTypes, type FileKind, needsCategory, renameRows, resolveFileCategories, sameDescriptionRows, setCategory,
+  answerIncoming, applyTypeMapping, csvDescription, incomingRows, incomingSuggestion, effectiveLevel, filterRows, guessKind, missingCategories, unknownTypes, type FileKind, needsCategory, renameRows, resolveFileCategories, sameDescriptionRows, setCategory,
   setIncluded, setType, similarRows, stats,
   type Filter,
 } from '../import/draftOps';
@@ -15,6 +15,7 @@ import { bumpData, refreshCategories, showToast, useApp } from './store';
 import { CategoryChips } from './CategoryChips';
 import { ClearableInput } from './ClearableInput';
 import { categoryLabel } from '../domain/categories';
+import { myAmount, myBase, shareOf } from '../domain/share';
 import { reasonText } from './reason';
 import { Sheet } from './Sheet';
 
@@ -93,6 +94,9 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const validatable = useMemo(() => draft.rows.filter(isValidatable), [draft]);
   const missing = useMemo(() => missingCategories(draft), [draft]);
   const unknown = useMemo(() => unknownTypes(draft), [draft]);
+  const incoming = useMemo(() => incomingRows(draft), [draft]);
+  const [answers, setAnswers] = useState<Record<string, { kind: 'income' | 'transfer'; from: string | null }>>({});
+  const answerOf = (r: DraftRow) => answers[r.id] ?? { kind: incomingSuggestion(r), from: null };
   const [kinds, setKinds] = useState<Record<string, FileKind>>({});
   const kindOf = (v: string) => kinds[v] ?? guessKind(v);
   const shownRows = rows.slice(0, limit);
@@ -230,9 +234,10 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
 
   const money = (r: DraftRow) => (
     <>
-      <span class={r.amount > 0 ? 'pos' : ''}>{formatMoney(r.amount, r.currency, lang)}</span>
+      <span class={r.amount > 0 ? 'pos' : ''}>{formatMoney(myAmount(r), r.currency, lang)}</span>
+      {shareOf(r) !== 1 && <span class="muted small-text">{t('share.ofTotal', { total: formatMoney(r.amount, r.currency, lang) })}</span>}
       {r.currency !== 'EUR' && (
-        <span class="muted small-text">{r.fxRate > 0 ? `≈ ${formatMoney(r.amountBase, 'EUR', lang)}` : '—'}</span>
+        <span class="muted small-text">{r.fxRate > 0 ? `≈ ${formatMoney(myBase(r), 'EUR', lang)}` : '—'}</span>
       )}
     </>
   );
@@ -276,6 +281,39 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
           ⚠️ {t('v.warning', { from: w.fromDate, to: w.toDate, currency: w.currency })}
         </p>
       ))}
+
+      {incoming.length > 0 && (
+        <section class="card missing-cats incoming-ask" role="status">
+          <p><strong>{tn('incoming.question', incoming.length)}</strong></p>
+          {incoming.slice(0, 30).map((r) => {
+            const a = answerOf(r);
+            return (
+              <div key={r.id} class="kind-row incoming-row">
+                <span class="grow">
+                  <span class="block">{r.description}</span>
+                  <span class="muted small-text">{r.date} · {formatMoney(r.amount, r.currency, lang)}</span>
+                </span>
+                <select aria-label={r.description} value={a.kind} onChange={(e) => setAnswers({ ...answers, [r.id]: { ...a, kind: e.currentTarget.value as 'income' | 'transfer' } })}>
+                  <option value="transfer">{t('incoming.isTransfer')}</option>
+                  <option value="income">{t('incoming.isIncome')}</option>
+                </select>
+                {a.kind === 'transfer' && accounts.length > 1 && (
+                  <select aria-label={t('incoming.from')} value={a.from ?? ''} onChange={(e) => setAnswers({ ...answers, [r.id]: { ...a, from: e.currentTarget.value || null } })}>
+                    <option value="">{t('incoming.fromUnknown')}</option>
+                    {accounts.filter((x) => x.id !== draft.accountId).map((x) => (
+                      <option key={x.id} value={x.id}>{t('incoming.fromAccount', { name: `${x.icon} ${x.name}` })}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            );
+          })}
+          {incoming.length > 30 && <p class="muted small-text">…</p>}
+          <button class="btn primary small" onClick={() => setDraft(answerIncoming(draft, Object.fromEntries(incoming.slice(0, 30).map((r) => [r.id, answerOf(r)])), categories))}>
+            {t('v.applyTypes')}
+          </button>
+        </section>
+      )}
 
       {unknown.length > 0 && (
         <section class="card missing-cats unknown-types" role="status">
@@ -374,8 +412,8 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                   </span>
                   <span class="v-amount">{money(r)}</span>
                   <span class="v-pills">
-                    <button class={'pill' + (r.typeRawUnknown ? ' missing' : '')} onClick={() => openEditor([r.id])} aria-label={t('v.type')}>
-                      {r.typeRawUnknown ? t('v.typeUnknown', { value: r.typeRawUnknown }) : t(`type.${r.type}` as Key)}
+                    <button class={'pill' + (r.typeRawUnknown || r.incomingAsk ? ' missing' : '')} onClick={() => openEditor([r.id])} aria-label={t('v.type')}>
+                      {r.typeRawUnknown ? t('v.typeUnknown', { value: r.typeRawUnknown }) : r.incomingAsk ? t('incoming.pill') : t(`type.${r.type}` as Key)}
                     </button>
                     <button class={'pill cat' + (needsCategory(r) ? ' missing' : '')} onClick={() => openEditor([r.id])} aria-label={t('v.category')}>
                       {cat

@@ -1,5 +1,7 @@
+/** Arredonda a 2 casas, simétrico nos negativos (-16,665 -> -16,67, como 16,665 -> 16,67). */
 export function round2(n: number): number {
-  return Math.round((n + Number.EPSILON) * 100) / 100;
+  const r = Math.round((Math.abs(n) + Number.EPSILON) * 100) / 100;
+  return n < 0 ? -r : r;
 }
 
 /**

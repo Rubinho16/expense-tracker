@@ -2,13 +2,16 @@ import { useEffect, useState } from 'preact/hooks';
 import { t, tn } from '../i18n';
 import type { Account } from '../data/types';
 import {
-  accountUsageCounts, createAccount, deleteAccount, listTransactions, RepoError, reorderAccounts, setTransactionsAccount, undoAccountDeletion, updateAccount,
+  accountUsageCounts, applyShareToAccount, createAccount, deleteAccount, listTransactions, RepoError, reorderAccounts, setTransactionsAccount, undoAccountDeletion, updateAccount,
 } from '../data/repository';
 import { CURRENCIES } from '../domain/currencies';
+import { sharePct } from '../domain/share';
 import { bumpData, navigate, refreshAccounts, showToast, useApp } from './store';
 import { COLORS } from './categoryDefaults';
 import { EmojiPicker } from './CategoriesScreen';
 import { Sheet } from './Sheet';
+import { ShareInput } from './ShareInput';
+import type { Account as Acc } from '../data/types';
 
 function errorText(e: unknown): string {
   if (e instanceof RepoError) {
@@ -18,7 +21,7 @@ function errorText(e: unknown): string {
   return t('cat.err.generic');
 }
 
-export function AccountForm(props: { initial?: Account; withoutAccount: number; onClose: () => void; onSaved?: (a: Account) => void }) {
+export function AccountForm(props: { initial?: Account; withoutAccount: number; txCount?: number; onClose: () => void; onSaved?: (a: Account) => void }) {
   const init = props.initial;
   const { accounts } = useApp();
   const [name, setName] = useState(init?.name ?? '');
@@ -26,6 +29,9 @@ export function AccountForm(props: { initial?: Account; withoutAccount: number; 
   // Cada conta nova com uma cor diferente (pode ser mudada)
   const [color, setColor] = useState(init?.color ?? COLORS[(5 + accounts.length * 3) % COLORS.length]);
   const [currency, setCurrency] = useState(init?.currency ?? 'EUR');
+  const [share, setShare] = useState(init?.share ?? 1);
+  const [incomingAs, setIncomingAs] = useState<Acc['incomingAs']>(init?.incomingAs ?? 'income');
+  const [applyExisting, setApplyExisting] = useState(false);
   // Ao criar uma conta, oferece-se para pôr nela as transações que ainda não têm conta.
   const [adopt, setAdopt] = useState(true);
   const [error, setError] = useState('');
@@ -33,8 +39,13 @@ export function AccountForm(props: { initial?: Account; withoutAccount: number; 
   const save = async (e: Event) => {
     e.preventDefault();
     try {
-      const data = { name, icon, color, currency };
+      const data = { name, icon, color, currency, share, incomingAs };
       const saved = init ? await updateAccount(init.id, data) : await createAccount(data);
+      // Mudar a percentagem só altera as transações antigas se o utilizador pedir.
+      if (init && applyExisting && share !== init.share) {
+        await applyShareToAccount(init.id, share);
+        bumpData();
+      }
       if (!init && adopt && props.withoutAccount > 0) {
         const ids = (await listTransactions({ accountIds: [null] })).map((tx) => tx.id);
         await setTransactionsAccount(ids, saved.id);
@@ -71,6 +82,25 @@ export function AccountForm(props: { initial?: Account; withoutAccount: number; 
               <option key={c} value={c}>{c}</option>
             ))}
           </select>
+        </label>
+        <div>
+          <ShareInput value={share} onChange={setShare} label={t('share.accountLabel')} />
+          <p class="muted small-text">{t('share.accountHint')}</p>
+          {init && share !== init.share && (props.txCount ?? 0) > 0 && (
+            <label class="switch">
+              <input type="checkbox" checked={applyExisting} onChange={(e) => setApplyExisting(e.currentTarget.checked)} />
+              <span>{tn('share.applyExisting', props.txCount ?? 0)}</span>
+            </label>
+          )}
+        </div>
+        <label>
+          {t('incoming.label')}
+          <select value={incomingAs} onChange={(e) => setIncomingAs(e.currentTarget.value as Acc['incomingAs'])}>
+            <option value="income">{t('incoming.income')}</option>
+            <option value="transfer">{t('incoming.transfer')}</option>
+            <option value="ask">{t('incoming.ask')}</option>
+          </select>
+          <span class="muted small-text block">{t('incoming.hint')}</span>
         </label>
         {!init && props.withoutAccount > 0 && (
           <label class="switch">
@@ -177,7 +207,7 @@ export function AccountsScreen() {
             <span class="dot" style={{ background: a.color }}>{a.icon}</span>
             <span class="grow">
               <span class="block">{a.name}</span>
-              <span class="muted small-text">{a.currency} · {tn('acc.count', counts.get(a.id) ?? 0)}</span>
+              <span class="muted small-text">{a.currency}{a.share !== 1 ? ` · ${t('share.yours', { pct: sharePct(a.share) })}` : ''} · {tn('acc.count', counts.get(a.id) ?? 0)}</span>
             </span>
             <button class="icon-btn" aria-label={t('cat.moveUp')} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
             <button class="icon-btn" aria-label={t('cat.moveDown')} disabled={i === accounts.length - 1} onClick={() => move(i, 1)}>↓</button>
@@ -188,7 +218,14 @@ export function AccountsScreen() {
       </ul>
       {without > 0 && accounts.length > 0 && <p class="muted small-text">{tn('acc.withoutCount', without)}</p>}
 
-      {editing && <AccountForm initial={editing === 'new' ? undefined : editing} withoutAccount={without} onClose={() => setEditing(null)} />}
+      {editing && (
+        <AccountForm
+          initial={editing === 'new' ? undefined : editing}
+          withoutAccount={without}
+          txCount={editing === 'new' ? 0 : (counts.get(editing.id) ?? 0)}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {deleting && (
         <DeleteAccount account={deleting} others={accounts.filter((a) => a.id !== deleting.id)} count={counts.get(deleting.id) ?? 0} onClose={() => setDeleting(null)} />
       )}

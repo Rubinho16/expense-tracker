@@ -336,16 +336,20 @@ export async function accountUsageCounts(): Promise<Map<string | null, number>> 
   return m;
 }
 
-/** Põe várias transações numa conta (null = sem conta). Devolve as versões anteriores das que mudaram. */
+/**
+ * Põe várias transações numa conta (null = sem conta). A parte do utilizador passa a ser a da conta.
+ * Devolve as versões anteriores das que mudaram.
+ */
 export async function setTransactionsAccount(ids: string[], accountId: string | null): Promise<Transaction[]> {
-  return db.transaction('rw', db.transactions, async () => {
+  return db.transaction('rw', [db.transactions, db.accounts], async () => {
     const found = await db.transactions.bulkGet(ids);
     const ts = nowIso();
+    const share = accountId ? ((await db.accounts.get(accountId))?.share ?? 1) : 1;
     const before: Transaction[] = [];
     for (const tx of found) {
       if (!tx || (tx.accountId ?? null) === accountId) continue;
       before.push(tx);
-      await db.transactions.put({ ...tx, accountId, updatedAt: ts });
+      await db.transactions.put({ ...tx, accountId, share, updatedAt: ts });
     }
     return before;
   });
@@ -373,10 +377,22 @@ export async function deleteAccount(id: string, opts: { moveTo: string | null } 
     if (deleted) await db.transactions.bulkDelete(transactions.map((t) => t.id));
     else {
       const ts = nowIso();
-      for (const t of transactions) await db.transactions.put({ ...t, accountId: moveTo, updatedAt: ts });
+      const share = moveTo ? ((await db.accounts.get(moveTo))?.share ?? 1) : 1;
+      for (const t of transactions) await db.transactions.put({ ...t, accountId: moveTo, share, updatedAt: ts });
     }
     await db.accounts.delete(id);
     return { account, transactions, deleted };
+  });
+}
+
+/** Aplica a parte (de 0 a 1) a todas as transações de uma conta. Devolve as anteriores (para "Desfazer"). */
+export async function applyShareToAccount(accountId: string, share: number): Promise<Transaction[]> {
+  return db.transaction('rw', db.transactions, async () => {
+    const txs = await db.transactions.where('accountId').equals(accountId).toArray();
+    const ts = nowIso();
+    const before = txs.filter((t) => (t.share ?? 1) !== share);
+    for (const t of before) await db.transactions.put({ ...t, share, updatedAt: ts });
+    return before;
   });
 }
 

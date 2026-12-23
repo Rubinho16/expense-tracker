@@ -26,6 +26,13 @@ export interface Transaction {
   id: string;
   /** Conta a que pertence. null (ou ausente) = sem conta. */
   accountId?: string | null;
+  /**
+   * Parte do utilizador, de 0 a 1 (ausente = 1). `amount`/`amountBase` são o total que o banco mostra;
+   * o valor do utilizador é `amountBase × share` (ver src/domain/share.ts).
+   */
+  share?: number;
+  /** A outra conta numa transferência ou investimento (origem de uma entrada, destino de uma saída). */
+  counterAccountId?: string | null;
   date: ISODate;
   /** Só CSV: data de conclusão no banco (pode ser o dia seguinte ou null se ainda pendente). */
   completedDate?: ISODate | null;
@@ -230,6 +237,12 @@ export interface DraftRow {
   hash: string;
   /** Transação já registada com o mesmo montante e data a ±2 dias (só manuais, ou todas: ver ImportDraft.duplicateScope). */
   possibleManualDuplicateId: string | null;
+  /** Parte do utilizador nesta linha (vem da conta). */
+  share?: number;
+  /** Dinheiro que entra numa conta com incomingAs = 'ask': o utilizador tem de dizer se é receita ou transferência. */
+  incomingAsk?: boolean;
+  /** Origem de uma transferência que entra (resposta à pergunta). */
+  counterAccountId?: string | null;
   /** Valor da coluna Tipo do ficheiro que a app não conhece: o utilizador tem de dizer o que significa. */
   typeRawUnknown?: string;
   /** Categoria indicada no ficheiro que ainda não existe na app (fica por resolver até ser criada). */

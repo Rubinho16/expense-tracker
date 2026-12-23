@@ -12,6 +12,8 @@ export interface ManualInput {
   type?: TxType;
   /** Conta (null = sem conta). Ao editar, ausente = não muda. */
   accountId?: string | null;
+  /** Parte do utilizador (0 a 1). O montante escrito é o total. Ausente = 1 (novo) ou não muda (editar). */
+  share?: number;
 }
 
 /** Sinal do montante para um tipo: despesas, investimentos e transferências (saídas) negativos, receitas positivas. */
@@ -23,6 +25,7 @@ export function makeManualTransaction(i: ManualInput, q: FxQuote): NewTransactio
   const sign = signFor(type);
   return {
     accountId: i.accountId ?? null,
+    share: i.share ?? 1,
     date: i.date,
     amount: sign * i.amountAbs,
     currency: i.currency,
@@ -52,6 +55,7 @@ export function makeEditPatch(orig: Transaction, i: ManualInput, q: FxQuote): Pa
   const sign = type === orig.type || !usesCategory(type) ? origSign : signFor(type);
   const patch: Partial<Transaction> = {
     ...(i.accountId !== undefined ? { accountId: i.accountId } : {}),
+    ...(i.share !== undefined ? { share: i.share } : {}),
     type,
     date: i.date,
     amount: sign * i.amountAbs,
