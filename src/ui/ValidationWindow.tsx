@@ -56,7 +56,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
   const [catRules, setCatRules] = useState<CategoryRule[]>([]);
   const [descText, setDescText] = useState('');
-  const [asRule, setAsRule] = useState(true);
+  const [asRule, setAsRule] = useState(false);
   const [limit, setLimit] = useState(PAGE);
 
   // Rascunho persistente: guarda depois de cada alteração e ao sair da página.
@@ -162,7 +162,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const openEditor = (ids: string[]) => {
     const row = ids.length === 1 ? byId.get(ids[0]) : undefined;
     setDescText(row ? row.description : '');
-    setAsRule(true);
+    setAsRule(false);
     setEditing(ids);
   };
 

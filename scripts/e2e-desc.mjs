@@ -65,6 +65,8 @@ await page.locator('.vrow .v-title:text-is("Mercadona")').first().click();
 await page.waitForSelector('.sheet .desc-edit');
 await page.fill('.sheet .desc-edit input[type=text]', 'Supermercado Mercadona');
 ok((await page.innerText('.sheet .desc-edit')).includes('Usar também nas outras 3 linhas iguais'), 'oferece aplicar às outras 3 linhas iguais');
+ok(!(await page.isChecked('.sheet .desc-edit .switch input')), 'a opção da regra vem desligada por defeito');
+await page.check('.sheet .desc-edit .switch input');
 await page.click('.sheet button:has-text("Guardar descrição")');
 await page.waitForFunction(() => !document.querySelector('.sheet'));
 ok((await page.locator('.vrow .v-title:text-is("Supermercado Mercadona")').count()) === 4, 'as 4 linhas Mercadona passaram a "Supermercado Mercadona"');
@@ -72,7 +74,7 @@ ok((await page.locator('.vrow .v-title:text-is("Supermercado Mercadona")').count
 // 4. Renomear só uma linha (sem regra)
 await page.locator('.vrow .v-title:text-is("Xuixo Castelló")').click();
 await page.fill('.sheet .desc-edit input[type=text]', 'Pequeno-almoço');
-await page.uncheck('.sheet .desc-edit .switch input');
+ok(!(await page.isChecked('.sheet .desc-edit .switch input')), 'ao abrir de novo, a opção volta desligada');
 await page.click('.sheet button:has-text("Guardar descrição")');
 await page.waitForFunction(() => !document.querySelector('.sheet'));
 ok((await page.locator('.vrow .v-title:text-is("Pequeno-almoço")').count()) === 1, 'renomeada só esta linha');
