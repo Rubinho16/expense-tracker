@@ -10,6 +10,8 @@ export interface ManualInput {
   description: string;
   /** Por defeito, despesa. */
   type?: TxType;
+  /** Conta (null = sem conta). Ao editar, ausente = não muda. */
+  accountId?: string | null;
 }
 
 /** Sinal do montante para um tipo: despesas, investimentos e transferências (saídas) negativos, receitas positivas. */
@@ -20,6 +22,7 @@ export function makeManualTransaction(i: ManualInput, q: FxQuote): NewTransactio
   const type = i.type ?? 'expense';
   const sign = signFor(type);
   return {
+    accountId: i.accountId ?? null,
     date: i.date,
     amount: sign * i.amountAbs,
     currency: i.currency,
@@ -48,6 +51,7 @@ export function makeEditPatch(orig: Transaction, i: ManualInput, q: FxQuote): Pa
   // Transferências e investimentos mantêm o sentido (saída ou entrada).
   const sign = type === orig.type || !usesCategory(type) ? origSign : signFor(type);
   const patch: Partial<Transaction> = {
+    ...(i.accountId !== undefined ? { accountId: i.accountId } : {}),
     type,
     date: i.date,
     amount: sign * i.amountAbs,

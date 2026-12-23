@@ -35,13 +35,19 @@ export async function commitRows(draft: ImportDraft, ids: string[], reasonText: 
     const now = nowIso();
 
     // Segurança: volta a verificar duplicados dentro da transação (por exemplo, duas janelas abertas).
-    const taken = new Set((await db.transactions.where('importHash').anyOf(rows.map((r) => r.hash)).toArray()).map((t) => t.importHash as string));
+    const accountId = draft.accountId ?? null;
+    const taken = new Set(
+      (await db.transactions.where('importHash').anyOf(rows.map((r) => r.hash)).toArray())
+        .filter((t) => (t.accountId ?? null) === accountId)
+        .map((t) => t.importHash as string),
+    );
     const toSave = rows.filter((r) => !taken.has(r.hash));
     const duplicates = rows.length - toSave.length;
 
     const batchId = draft.batchId ?? newId();
     const txs: Transaction[] = toSave.map((r) => ({
       id: newId(),
+      accountId,
       date: r.date,
       completedDate: r.completedDate,
       amount: r.amount,
@@ -72,6 +78,7 @@ export async function commitRows(draft: ImportDraft, ids: string[], reasonText: 
     const prev = await db.batches.get(batchId);
     await db.batches.put({
       id: batchId,
+      accountId,
       fileName: draft.fileName,
       profileId: draft.profile.id,
       importedAt: prev?.importedAt ?? now,
@@ -83,7 +90,7 @@ export async function commitRows(draft: ImportDraft, ids: string[], reasonText: 
         errors: draft.errors.length,
       },
     });
-    await db.profiles.put({ ...draft.profile, updatedAt: now });
+    await db.profiles.put({ ...draft.profile, lastAccountId: accountId, updatedAt: now });
 
     const learned = learn(
       toSave.map((r) => ({ merchant: r.merchant, categoryId: r.categoryId, type: r.type, typeTouched: r.typeTouched, typeForced: r.typeForced })),

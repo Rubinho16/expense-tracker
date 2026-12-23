@@ -45,6 +45,9 @@ await page.waitForSelector('.sheet:has-text("Importação concluída")');
 await page.click('.sheet button:has-text("Concluir")');
 await page.waitForSelector('.tx-row');
 ok((await rows()) === 15, '15 transações na lista');
+// o convite para criar contas pode ser fechado (aqui, para as linhas ficarem longe da barra de ações)
+await page.click('.acc-intro button:has-text("Agora não")');
+await page.waitForFunction(() => !document.querySelector('.acc-intro'));
 
 // Filtro por categoria
 await page.selectOption('.cat-filter', { label: '🛒 Supermercado' });

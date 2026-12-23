@@ -1,12 +1,13 @@
 # Modelo de dados
 
 Contrato entre o Módulo 1 (Registo) e o Módulo 2 (Análise). Fonte de verdade em código: `src/data/types.ts`.
-Esquema atual: **versão 4** (`SCHEMA_VERSION`).
+Esquema atual: **versão 5** (`SCHEMA_VERSION`).
 
 | Versão | Alteração |
 |---|---|
 | 1 | Transações, categorias, regras, perfis, lotes, taxas, definições |
 | 2 | Tabela `drafts` (rascunho da importação de CSV). Campo opcional `Transaction.completedDate` |
+| 5 | Contas: tabela `accounts`, `Transaction.accountId`, `ImportBatch.accountId`, `ImportProfile.lastAccountId` (as transações existentes ficam sem conta) |
 | 4 | Subcategorias: campo `Category.parentId` (as categorias existentes passam a principais) |
 | 3 | Tabela `descriptionRules` (regras manuais de substituição da descrição). Campo opcional `Transaction.originalDescription` |
 
@@ -37,6 +38,7 @@ Esquema atual: **versão 4** (`SCHEMA_VERSION`).
 | Campo | Tipo | Notas |
 |---|---|---|
 | id | string | UUID |
+| accountId | string \| null (opcional) | Conta. null ou ausente = sem conta |
 | date | string | `YYYY-MM-DD`. No CSV Revolut é a data de `Started Date` (nunca `Completed Date`, que muda despesas de mês) |
 | completedDate | string \| null (opcional) | Só CSV: data de conclusão no banco. Nunca usar para agrupar por mês |
 | amount | number | Moeda original, com sinal |
@@ -53,6 +55,14 @@ Esquema atual: **versão 4** (`SCHEMA_VERSION`).
 | importBatchId, importHash | string \| null | Só para CSV |
 | classification | objeto \| null | `{ confidence, level, reason, userCorrected }` |
 | createdAt, updatedAt | string | ISO datetime |
+
+### Account (`accounts`)
+Índices: `id, order`
+`{ id, name, icon, color, currency, share, incomingAs, isInvestment, order, createdAt, updatedAt }`
+- Só existem as contas que o utilizador cria (a app não cria contas sozinha). Nomes únicos, sem distinguir maiúsculas.
+- `share` (parte do utilizador, 0 a 1), `incomingAs` (`income` | `transfer` | `ask`) e `isInvestment` são usados nas fases C e D (ver `docs/spec-contas-investimentos.md`). Por agora: 1, `income`, false.
+- Apagar uma conta: as transações vão para outra conta, ficam sem conta, ou são apagadas (escolha do utilizador).
+- Para filtrar: `listTransactions({ accountIds: [id, null] })` (null = sem conta).
 
 ### Category (`categories`)
 `{ id, name, parentId, icon (emoji), color (#rrggbb), order, createdAt, updatedAt }`.
@@ -89,6 +99,7 @@ Rascunho da importação em curso (um só, id `current`). Guarda as linhas já c
 
 ## Importação de CSV: regras que o Módulo 2 deve conhecer
 
+- **Contas:** ao importar escolhe-se a conta. Os duplicados procuram-se só nessa conta; o aviso "já existe noutra conta" ajuda a apanhar a conta errada.
 - **Duplicados:** `Transaction.importHash` = SHA-256 de `Started Date + Amount + Fee + Currency + Description + Balance` (texto tal como vem no CSV). Linhas idênticas no mesmo ficheiro recebem sufixo `#n`. A comissão tem hash próprio (`<hash>|fee`).
 - **Comissões:** `Fee > 0` gera uma transação separada (`merchant = "COMISSAO"`, descrição "Comissão: …").
 - **Tipos:** `Card Payment`, `Transfer −` = `expense`. `Transfer +` = `income`. `Card Refund` = `expense` com montante positivo (reembolso, abate ao total da categoria). `Topup` e `Exchange` = `transfer`.

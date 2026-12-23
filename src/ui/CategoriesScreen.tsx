@@ -20,7 +20,7 @@ function errorText(e: unknown): string {
 }
 
 /** Seletor de emoji: grelha com um toque + campo para escrever qualquer outro (teclado de emojis do iPhone). */
-function EmojiPicker(props: { value: string; color: string; auto: boolean; onPick: (e: string) => void }) {
+export function EmojiPicker(props: { value: string; color: string; auto: boolean; onPick: (e: string) => void }) {
   const [typed, setTyped] = useState('');
   const choices = EMOJI_CHOICES.includes(props.value) ? EMOJI_CHOICES : [props.value, ...EMOJI_CHOICES];
   return (

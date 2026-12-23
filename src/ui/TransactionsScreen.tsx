@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { t, getLanguage } from '../i18n';
-import { TX_TYPES, usesCategory, type Category, type ImportDraft, type Transaction, type TxType } from '../data/types';
+import { t, tn, getLanguage } from '../i18n';
+import { TX_TYPES, usesCategory, type Account, type Category, type ImportDraft, type Transaction, type TxType } from '../data/types';
 import {
   categoryUsageCounts, deleteDraft, deleteTransactions, getDraft, listRules, listTransactions, replaceRules, restoreTransactions,
-  setTransactionsCategory, setTransactionsType,
+  setTransactionsAccount, setTransactionsCategory, setTransactionsType,
 } from '../data/repository';
 import { learnFromEdits } from '../import/accept';
 import { todayIso, addDays, now } from '../domain/clock';
 import { backupReminder } from '../export/reminder';
 import { categoryLabel, treeOrder, withDescendants } from '../domain/categories';
 import { formatDay, formatMoney } from '../domain/money';
-import { bumpData, navigate, showToast, useApp } from './store';
+import { bumpData, changeSettings, navigate, showToast, useApp } from './store';
 import { Sheet } from './Sheet';
+import { AccountList } from './AccountPicker';
 import { CategoryChips } from './CategoryChips';
 import { useDragSelect } from './useDragSelect';
 
@@ -44,7 +45,7 @@ function typeTag(tx: Transaction): string {
   return tx.amount > 0 ? t('tx.refund') : '';
 }
 
-function Row(props: { tx: Transaction; cat?: Category; label: string; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {
+function Row(props: { tx: Transaction; cat?: Category; label: string; account?: Account; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {
   const { tx, cat, selecting, checked } = props;
   const lang = getLanguage();
   const title = tx.description || props.label || t('common.noCategory');
@@ -64,10 +65,11 @@ function Row(props: { tx: Transaction; cat?: Category; label: string; selecting:
         <span class="dot" style={{ background: cat?.color ?? '#94a3b8' }}>{cat?.icon ?? '•'}</span>
         <span class="tx-main">
           <span class="tx-title">{title}</span>
-          {(tx.description || typeTag(tx)) && (
+          {(tx.description || typeTag(tx) || props.account) && (
             <span class="muted small-text">
               {tx.description ? props.label || (usesCategory(tx.type) ? t('common.noCategory') : '') : ''}
               {typeTag(tx) && <span class={`type-tag t-${tx.type}`}>{typeTag(tx)}</span>}
+              {props.account && <span class="acc-tag" title={props.account.name}>{props.account.icon} {props.account.name}</span>}
             </span>
           )}
         </span>
@@ -86,11 +88,13 @@ function Row(props: { tx: Transaction; cat?: Category; label: string; selecting:
 }
 
 export function TransactionsScreen() {
-  const { categories, dataVersion, settings } = useApp();
+  const { categories, accounts, dataVersion, settings } = useApp();
   const [all, setAll] = useState<Transaction[] | null>(null);
   const [query, setQuery] = useState('');
   const [catFilter, setCatFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState<TxType | ''>('');
+  const [accFilter, setAccFilter] = useState('');
+  const [accountSheet, setAccountSheet] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [pending, setPending] = useState<ImportDraft | null>(null);
   const [onlyUncat, setOnlyUncat] = useState(false);
@@ -113,6 +117,8 @@ export function TransactionsScreen() {
   }, [dataVersion]);
 
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const accById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  const activeAcc = accFilter === NO_CATEGORY || accById.has(accFilter) ? accFilter : '';
 
   // Transações em stand-by: importadas sem categoria (as transferências não precisam de categoria).
   const uncatCount = useMemo(() => (all ?? []).filter((tx) => !tx.categoryId && usesCategory(tx.type)).length, [all]);
@@ -128,15 +134,16 @@ export function TransactionsScreen() {
         (tx) =>
           (!showUncat || (!tx.categoryId && usesCategory(tx.type))) &&
           (!typeFilter || tx.type === typeFilter) &&
+          (!activeAcc || (activeAcc === NO_CATEGORY ? !tx.accountId : tx.accountId === activeAcc)) &&
           (!activeCat || (activeCat === NO_CATEGORY ? !tx.categoryId : activeIds.has(tx.categoryId ?? ''))) &&
-          (!query.trim() || matches(tx, categoryLabel(catById, tx.categoryId), query)),
+          (!query.trim() || matches(tx, `${categoryLabel(catById, tx.categoryId)} ${tx.accountId ? (accById.get(tx.accountId)?.name ?? '') : ''}`, query)),
       ),
-    [all, query, catById, showUncat, activeCat, activeIds, typeFilter],
+    [all, query, catById, showUncat, activeCat, activeIds, typeFilter, activeAcc],
   );
   const reminder = useMemo(() => backupReminder(settings, all ?? [], now()), [settings, all]);
   const shown = filtered.slice(0, limit);
   orderedRef.current = shown.map((tx) => tx.id);
-  const filtering = showUncat || !!activeCat || !!typeFilter || !!query.trim();
+  const filtering = showUncat || !!activeCat || !!typeFilter || !!activeAcc || !!query.trim();
 
   // Só conta como selecionado o que está à vista nos filtros atuais (nunca se apaga o que está escondido).
   const selIds = useMemo(() => filtered.filter((tx) => selected.has(tx.id)).map((tx) => tx.id), [filtered, selected]);
@@ -177,6 +184,7 @@ export function TransactionsScreen() {
     setConfirmDelete(false);
     setCategorySheet(false);
     setTypeSheet(false);
+    setAccountSheet(false);
   };
 
   const openCategorySheet = () => {
@@ -212,11 +220,19 @@ export function TransactionsScreen() {
     setTypeSheet(false);
     if (before.length) {
       showToast(
-        t('tx.typeChanged', { n: before.length }),
+        tn('tx.typeChanged', before.length),
         { label: t('common.undo'), run: () => void restoreTransactions(before).then(() => replaceRules(rulesBefore)).then(bumpData) },
         8000,
       );
     }
+    exitSelecting();
+  };
+
+  const changeAccount = async (accountId: string | null) => {
+    const before = await setTransactionsAccount(selIds, accountId);
+    bumpData();
+    setAccountSheet(false);
+    if (before.length) showToast(tn('acc.changed', before.length), { label: t('common.undo'), run: () => void restoreTransactions(before).then(bumpData) }, 8000);
     exitSelecting();
   };
 
@@ -265,6 +281,16 @@ export function TransactionsScreen() {
             >
               {t('import.discard')}
             </button>
+          </div>
+        </section>
+      )}
+
+      {accounts.length === 0 && (all?.length ?? 0) > 0 && !settings?.accountsIntroDismissed && (
+        <section class="card acc-intro" role="status">
+          <span>{t('acc.introCard')}</span>
+          <div class="actions row-actions">
+            <button class="btn small primary" onClick={() => navigate('/accounts')}>{t('acc.create')}</button>
+            <button class="btn small" onClick={() => void changeSettings({ accountsIntroDismissed: true })}>{t('acc.notNow')}</button>
           </div>
         </section>
       )}
@@ -328,6 +354,23 @@ export function TransactionsScreen() {
             <option value="investment">{t('type.investment')}</option>
             <option value="transfer">{t('type.transfer')}</option>
           </select>
+          {accounts.length > 0 && (
+            <select
+              class="acc-filter"
+              aria-label={t('acc.filter')}
+              value={activeAcc}
+              onChange={(e) => {
+                setAccFilter(e.currentTarget.value);
+                setLimit(PAGE);
+              }}
+            >
+              <option value="">{t('acc.all')}</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.icon} {a.name}</option>
+              ))}
+              <option value={NO_CATEGORY}>{t('acc.none')}</option>
+            </select>
+          )}
         </div>
       )}
       {all && filtering && filtered.length > 0 && <p class="muted small-text results">{t('tx.results', { n: filtered.length, total: all.length })}</p>}
@@ -353,6 +396,7 @@ export function TransactionsScreen() {
                 tx={tx}
                 cat={tx.categoryId ? catById.get(tx.categoryId) : undefined}
                 label={categoryLabel(catById, tx.categoryId)}
+                account={tx.accountId ? accById.get(tx.accountId) : undefined}
                 selecting={selecting}
                 checked={selected.has(tx.id)}
                 onToggle={() => toggle(tx.id)}
@@ -379,6 +423,9 @@ export function TransactionsScreen() {
           <button class="btn small" disabled={selIds.length === 0} onClick={() => setSelected(new Set())}>{t('tx.clearSelection')}</button>
           <button class="btn small" disabled={selIds.length === 0} onClick={openCategorySheet}>🏷️ {t('tx.changeCategory')}</button>
           <button class="btn small" disabled={selIds.length === 0} onClick={() => setTypeSheet(true)}>↕ {t('tx.changeType')}</button>
+          {accounts.length > 0 && (
+            <button class="btn small" disabled={selIds.length === 0} onClick={() => setAccountSheet(true)}>🏦 {t('acc.changeAccount')}</button>
+          )}
           <button class="btn small danger" disabled={selIds.length === 0} onClick={() => setConfirmDelete(true)}>
             {t('tx.deleteSelected', { n: selIds.length })}
           </button>
@@ -393,7 +440,14 @@ export function TransactionsScreen() {
             <button class="btn" onClick={() => navigate('/rules')}>🧠 {t('settings.rules')}</button>
             <button class="btn" onClick={() => navigate('/desc-rules')}>✏️ {t('settings.descRules')}</button>
             <button class="btn" onClick={() => navigate('/categories')}>🏷️ {t('settings.categories')}</button>
+            <button class="btn" onClick={() => navigate('/accounts')}>🏦 {t('acc.title')}</button>
           </div>
+        </Sheet>
+      )}
+
+      {accountSheet && (
+        <Sheet title={t('acc.sheetTitle', { n: selIds.length })} onClose={() => setAccountSheet(false)}>
+          <AccountList accounts={accounts} selected={null} onPick={(id) => void changeAccount(id)} />
         </Sheet>
       )}
 

@@ -17,7 +17,7 @@ export async function prepareExport(choice: ExportChoice, labels: XlsxLabels): P
   const files: File[] = [];
   if (choice === 'excel' || choice === 'both') {
     const { buildXlsx } = await import('./xlsx'); // carregado só quando é preciso
-    const bytes = await buildXlsx({ transactions: data.transactions, categories: data.categories, labels });
+    const bytes = await buildXlsx({ transactions: data.transactions, categories: data.categories, accounts: data.accounts, labels });
     files.push(new File([bytes as BlobPart], xlsxFileName(day), { type: XLSX_MIME }));
   }
   if (choice === 'backup' || choice === 'both') {

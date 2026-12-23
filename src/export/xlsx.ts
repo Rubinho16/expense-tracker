@@ -3,7 +3,7 @@
  * Folhas: Transações, Resumo (categoria × mês, em EUR) e Categorias.
  */
 import writeExcelFile from 'write-excel-file/browser';
-import type { Category, Transaction } from '../data/types';
+import type { Account, Category, Transaction } from '../data/types';
 import { round2 } from '../domain/money';
 import { rootId, treeOrder, topCategories } from '../domain/categories';
 
@@ -22,6 +22,7 @@ export interface XlsxLabels {
   amountEur: string;
   rate: string;
   source: string;
+  account: string;
   types: { expense: string; income: string; investment: string; transfer: string };
   sources: { manual: string; csv: string };
   noCategory: string;
@@ -103,8 +104,9 @@ export function monthsOf(txs: Transaction[]): string[] {
   return [...new Set(txs.filter((t) => t.type !== 'transfer').map((t) => t.date.slice(0, 7)))].sort();
 }
 
-export async function buildXlsx(input: { transactions: Transaction[]; categories: Category[]; labels: XlsxLabels }): Promise<Uint8Array> {
+export async function buildXlsx(input: { transactions: Transaction[]; categories: Category[]; accounts?: Account[]; labels: XlsxLabels }): Promise<Uint8Array> {
   const { transactions, categories, labels: L } = input;
+  const accName = new Map((input.accounts ?? []).map((a) => [a.id, a.name]));
   const byId = new Map(categories.map((c) => [c.id, c]));
   const nameOf = (id: string | null) => (id ? (byId.get(id)?.name ?? '') : L.noCategory);
   const root = (id: string | null) => rootId(byId, id);
@@ -114,7 +116,7 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
   // Folha 1: Transações (datas e montantes como valores reais; cabeçalho fixo e filtros ativos)
   const sorted = [...transactions].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   const txData: Cell[][] = [
-    [L.date, L.description, L.merchant, L.category, L.subcategory, L.type, L.amount, L.currency, L.amountEur, L.rate, L.source].map(head),
+    [L.date, L.description, L.merchant, L.category, L.subcategory, L.type, L.amount, L.currency, L.amountEur, L.rate, L.source, L.account].map(head),
     ...sorted.map((t): Cell[] => [
       { value: isoToExcelDate(t.date), format: DATE },
       t.description,
@@ -127,6 +129,7 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
       money(t.amountBase),
       { value: t.fxRate, format: '0.0000' },
       L.sources[t.source],
+      t.accountId ? (accName.get(t.accountId) ?? '') : '',
     ]),
   ];
 
@@ -173,9 +176,9 @@ export async function buildXlsx(input: { transactions: Transaction[]; categories
     {
       sheet: L.sheetTransactions,
       data: txData as never,
-      columns: widths(12, 34, 24, 18, 18, 14, 14, 9, 14, 10, 10),
+      columns: widths(12, 34, 24, 18, 18, 14, 14, 9, 14, 10, 10, 18),
       stickyRowsCount: 1,
-      autoFilter: filterRange(txData, 11),
+      autoFilter: filterRange(txData, 12),
     },
     { sheet: L.sheetSummary, data: summaryData as never, columns: widths(24, ...months.map(() => 13), 14), stickyRowsCount: 0 },
     { sheet: L.sheetCategories, data: catData as never, columns: widths(24, 22, 8, 10, 8, 13), stickyRowsCount: 1, autoFilter: filterRange(catData, 6) },

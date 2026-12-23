@@ -9,6 +9,7 @@ import { retypePatch } from '../domain/manualTx';
 import {
   SCHEMA_VERSION,
   type Category,
+  type Account,
   type CategoryRule,
   type DescriptionRule,
   type FxRate,
@@ -39,6 +40,8 @@ export interface TransactionQuery {
   /** Use null para "sem categoria". */
   categoryIds?: (string | null)[];
   type?: TxType;
+  /** Use null para "sem conta". */
+  accountIds?: (string | null)[];
 }
 
 /** Mais recentes primeiro (data desc, depois criação desc). */
@@ -56,6 +59,10 @@ export async function listTransactions(q: TransactionQuery = {}): Promise<Transa
   if (q.categoryIds) {
     const set = new Set(q.categoryIds);
     rows = rows.filter((t) => set.has(t.categoryId));
+  }
+  if (q.accountIds) {
+    const set = new Set(q.accountIds);
+    rows = rows.filter((t) => set.has(t.accountId ?? null));
   }
   return rows.sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)));
 }
@@ -266,6 +273,120 @@ export async function deleteCategory(id: string, moveToId: string | null): Promi
   });
 }
 
+/* ───────────── Contas ───────────── */
+// As contas são só as que o utilizador cria. Transações com accountId null ficam "sem conta".
+
+export const listAccounts = (): Promise<Account[]> => db.accounts.orderBy('order').toArray();
+
+function assertUniqueAccountName(all: Account[], name: string, exceptId?: string): string {
+  const clean = name.trim();
+  if (!clean) throw new RepoError('EMPTY_NAME');
+  if (all.some((a) => a.id !== exceptId && norm(a.name) === norm(clean))) throw new RepoError('DUPLICATE_NAME');
+  return clean;
+}
+
+export type AccountInput = Partial<Omit<Account, 'id' | 'order' | 'createdAt' | 'updatedAt'>> & { name: string };
+
+export async function createAccount(input: AccountInput): Promise<Account> {
+  return db.transaction('rw', db.accounts, async () => {
+    const all = await db.accounts.toArray();
+    const ts = nowIso();
+    const acc: Account = {
+      id: newId(),
+      name: assertUniqueAccountName(all, input.name),
+      icon: input.icon ?? '🏦',
+      color: input.color ?? '#64748b',
+      currency: input.currency ?? 'EUR',
+      share: input.share ?? 1,
+      incomingAs: input.incomingAs ?? 'income',
+      isInvestment: input.isInvestment ?? false,
+      order: all.reduce((m, a) => Math.max(m, a.order), -1) + 1,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    await db.accounts.add(acc);
+    return acc;
+  });
+}
+
+export async function updateAccount(id: string, patch: Partial<Omit<Account, 'id' | 'order' | 'createdAt' | 'updatedAt'>>): Promise<Account> {
+  return db.transaction('rw', db.accounts, async () => {
+    const all = await db.accounts.toArray();
+    const cur = all.find((a) => a.id === id);
+    if (!cur) throw new RepoError('NOT_FOUND');
+    const next: Account = { ...cur, ...patch, name: assertUniqueAccountName(all, patch.name ?? cur.name, id), updatedAt: nowIso() };
+    await db.accounts.put(next);
+    return next;
+  });
+}
+
+export async function reorderAccounts(orderedIds: string[]): Promise<void> {
+  await db.transaction('rw', db.accounts, async () => {
+    for (let i = 0; i < orderedIds.length; i++) await db.accounts.update(orderedIds[i], { order: i });
+  });
+}
+
+/** Quantas transações tem cada conta (chave null = sem conta). */
+export async function accountUsageCounts(): Promise<Map<string | null, number>> {
+  const m = new Map<string | null, number>();
+  await db.transactions.each((t) => {
+    const a = t.accountId ?? null;
+    m.set(a, (m.get(a) ?? 0) + 1);
+  });
+  return m;
+}
+
+/** Põe várias transações numa conta (null = sem conta). Devolve as versões anteriores das que mudaram. */
+export async function setTransactionsAccount(ids: string[], accountId: string | null): Promise<Transaction[]> {
+  return db.transaction('rw', db.transactions, async () => {
+    const found = await db.transactions.bulkGet(ids);
+    const ts = nowIso();
+    const before: Transaction[] = [];
+    for (const tx of found) {
+      if (!tx || (tx.accountId ?? null) === accountId) continue;
+      before.push(tx);
+      await db.transactions.put({ ...tx, accountId, updatedAt: ts });
+    }
+    return before;
+  });
+}
+
+export interface AccountDeletion {
+  account: Account;
+  /** Transações antes da operação (movidas ou apagadas), para o "Desfazer". */
+  transactions: Transaction[];
+  deleted: boolean;
+}
+
+/**
+ * Apaga uma conta (atómico). As transações vão para `moveTo` (outra conta ou null = sem conta),
+ * ou são apagadas com `deleteTransactions`.
+ */
+export async function deleteAccount(id: string, opts: { moveTo: string | null } | { deleteTransactions: true }): Promise<AccountDeletion> {
+  return db.transaction('rw', [db.accounts, db.transactions], async () => {
+    const account = await db.accounts.get(id);
+    if (!account) throw new RepoError('NOT_FOUND');
+    const moveTo = 'moveTo' in opts ? opts.moveTo : null;
+    if (moveTo && (moveTo === id || !(await db.accounts.get(moveTo)))) throw new RepoError('INVALID_TARGET');
+    const transactions = await db.transactions.where('accountId').equals(id).toArray();
+    const deleted = 'deleteTransactions' in opts;
+    if (deleted) await db.transactions.bulkDelete(transactions.map((t) => t.id));
+    else {
+      const ts = nowIso();
+      for (const t of transactions) await db.transactions.put({ ...t, accountId: moveTo, updatedAt: ts });
+    }
+    await db.accounts.delete(id);
+    return { account, transactions, deleted };
+  });
+}
+
+export async function undoAccountDeletion(d: AccountDeletion): Promise<void> {
+  await db.transaction('rw', [db.accounts, db.transactions], async () => {
+    await db.accounts.put(d.account);
+    await db.transactions.bulkPut(d.transactions);
+  });
+}
+
 /* ───────────── Regras aprendidas ───────────── */
 
 export const listRules = (): Promise<CategoryRule[]> => db.rules.toArray();
@@ -370,11 +491,24 @@ export const getDraft = (): Promise<ImportDraft | undefined> => db.drafts.get('c
 export const saveDraft = (d: ImportDraft) => db.drafts.put(d);
 export const deleteDraft = () => db.drafts.delete('current');
 
-/** Hashes (de entre os dados) que já existem na base. */
-export async function findExistingHashes(hashes: string[]): Promise<Set<string>> {
+/** Hashes (de entre os dados) que já existem na base. Com `accountId`, só nessa conta (null = sem conta). */
+export async function findExistingHashes(hashes: string[], accountId?: string | null): Promise<Set<string>> {
   if (!hashes.length) return new Set();
-  const rows = await db.transactions.where('importHash').anyOf(hashes).toArray();
+  let rows = await db.transactions.where('importHash').anyOf(hashes).toArray();
+  if (accountId !== undefined) rows = rows.filter((r) => (r.accountId ?? null) === accountId);
   return new Set(rows.map((r) => r.importHash as string));
+}
+
+/** Quantos destes hashes existem em cada uma das OUTRAS contas (para avisar de um ficheiro na conta errada). */
+export async function hashesInOtherAccounts(hashes: string[], accountId: string | null): Promise<{ accountId: string | null; count: number }[]> {
+  if (!hashes.length) return [];
+  const rows = await db.transactions.where('importHash').anyOf(hashes).toArray();
+  const m = new Map<string | null, number>();
+  for (const r of rows) {
+    const a = r.accountId ?? null;
+    if (a !== accountId) m.set(a, (m.get(a) ?? 0) + 1);
+  }
+  return [...m.entries()].map(([a, count]) => ({ accountId: a, count })).sort((x, y) => y.count - x.count);
 }
 
 export const listManualTransactions = (): Promise<Transaction[]> => db.transactions.where('source').equals('manual').toArray();

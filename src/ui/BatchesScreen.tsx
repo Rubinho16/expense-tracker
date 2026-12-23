@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { t, getLanguage } from '../i18n';
+import { t, tn, getLanguage } from '../i18n';
 import type { ImportBatch } from '../data/types';
 import { deleteBatch, listBatchesWithCounts, restoreBatch } from '../data/repository';
 import { bumpData, navigate, showToast, useApp } from './store';
@@ -41,7 +41,7 @@ export function BatchesScreen() {
             <span class="grow">
               <span class="tx-title block">{batch.fileName}</span>
               <span class="muted small-text">
-                {new Date(batch.importedAt).toLocaleString(lang, { dateStyle: 'short', timeStyle: 'short' })} · {t('batches.count', { n: count })}
+                {new Date(batch.importedAt).toLocaleString(lang, { dateStyle: 'short', timeStyle: 'short' })} · {tn('batches.count', count)}
               </span>
             </span>
             <button class="btn small danger-outline" disabled={count === 0} onClick={() => setConfirm({ batch, count })}>

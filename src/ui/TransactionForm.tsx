@@ -15,7 +15,8 @@ import { learnFromEdit } from '../import/accept';
 import { makeEditPatch, makeManualTransaction } from '../domain/manualTx';
 import { parseAmount } from '../domain/money';
 import { maxAllowedDate, validateManual, type FormError } from '../domain/validation';
-import { bumpData, navigate, showToast, useApp } from './store';
+import { bumpData, changeSettings, navigate, showToast, useApp } from './store';
+import { AccountPicker } from './AccountPicker';
 import { CategoryChips } from './CategoryChips';
 import { CurrencyPicker } from './CurrencyPicker';
 import { MicButton } from './MicButton';
@@ -29,7 +30,13 @@ const errorKey = {
 } as const;
 
 export function TransactionForm(props: { editId?: string }) {
-  const { categories } = useApp();
+  const { categories, accounts, settings } = useApp();
+  // Conta por defeito: a última usada no registo manual (se ainda existir), senão a primeira.
+  const defaultAccount = (): string | null => {
+    const last = settings?.lastManualAccountId;
+    if (last && accounts.some((a) => a.id === last)) return last;
+    return accounts[0]?.id ?? null;
+  };
   const [orig, setOrig] = useState<Transaction | null>(null);
   const [missing, setMissing] = useState(false);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
@@ -39,6 +46,7 @@ export function TransactionForm(props: { editId?: string }) {
   const [date, setDate] = useState(todayIso());
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [type, setType] = useState<TxType>('expense');
+  const [accountId, setAccountId] = useState<string | null>(() => (props.editId ? null : defaultAccount()));
   const [description, setDescription] = useState('');
   const [errors, setErrors] = useState<FormError[]>([]);
   const [busy, setBusy] = useState(false);
@@ -61,6 +69,7 @@ export function TransactionForm(props: { editId?: string }) {
       setDate(tx.date);
       setCategoryId(tx.categoryId);
       setType(tx.type);
+      setAccountId(tx.accountId ?? null);
       setDescription(tx.description);
     });
   }, [props.editId]);
@@ -81,7 +90,7 @@ export function TransactionForm(props: { editId?: string }) {
     setErrors(errs);
     if (errs.length) return null;
     const quote = await getQuote(currency, date);
-    return { input: { amountAbs: amount!, currency, date, categoryId: usesCategory(type) ? categoryId : null, description, type }, quote };
+    return { input: { amountAbs: amount!, currency, date, categoryId: usesCategory(type) ? categoryId : null, description, type, accountId }, quote };
   };
 
   const save = async (another: boolean) => {
@@ -100,6 +109,7 @@ export function TransactionForm(props: { editId?: string }) {
         return;
       }
       const tx = await addTransaction(makeManualTransaction(built.input, built.quote));
+      if (accountId !== (settings?.lastManualAccountId ?? null)) void changeSettings({ lastManualAccountId: accountId });
       bumpData();
       showToast(t('tx.saved'), {
         label: t('common.undo'),
@@ -178,6 +188,11 @@ export function TransactionForm(props: { editId?: string }) {
             />
             <CurrencyPicker value={currency} onChange={setCurrency} />
           </div>
+          {accounts.length > 0 && (
+            <div class="acc-row">
+              <AccountPicker accounts={accounts} value={accountId} onChange={setAccountId} />
+            </div>
+          )}
         </div>
 
         <div>

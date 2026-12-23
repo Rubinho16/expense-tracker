@@ -1,4 +1,6 @@
 export const ptTpl = {
+  'batches.countOne': '1 transação',
+  'tx.typeChangedOne': 'Tipo alterado em 1 transação',
   'tpl.title': 'Importar de outro Excel',
   'tpl.text': 'Descarrega o modelo, cola lá as tuas transações no PC e importa-o aqui. A app lê as categorias do ficheiro.',
   'tpl.download': 'Descarregar modelo de importação',

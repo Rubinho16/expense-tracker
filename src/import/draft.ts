@@ -1,5 +1,5 @@
 import { usesCategory, type DraftRow, type ImportDraft, type ImportProfile, type Language, type Transaction } from '../data/types';
-import { findExistingHashes, listCategories, listDescriptionRules, listManualTransactions, listRules, listTransactions } from '../data/repository';
+import { findExistingHashes, hashesInOtherAccounts, listCategories, listDescriptionRules, listManualTransactions, listRules, listTransactions } from '../data/repository';
 import { categoryLabel, resolveCategoryName } from '../domain/categories';
 import { classify, typeHint } from '../domain/classify';
 import { nowIso, todayIso } from '../domain/clock';
@@ -37,6 +37,8 @@ export interface BuildArgs {
   text?: string;
   table?: RawTable;
   profile: ImportProfile;
+  /** Conta para onde se importa (null = sem conta). Os duplicados procuram-se só nesta conta. */
+  accountId?: string | null;
   language: Language;
   today?: string;
 }
@@ -56,7 +58,10 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
   // Revolut: só se compara com as transações manuais. Outros ficheiros (outro Excel, outro banco) podem
   // repetir transações já importadas, por isso compara-se com todas.
   const duplicateScope: 'manual' | 'all' = profile.id === 'revolut' ? 'manual' : 'all';
-  const dupIndex = duplicateIndex(duplicateScope === 'manual' ? await listManualTransactions() : await listTransactions());
+  const accountId = args.accountId ?? null;
+  const dupIndex = duplicateIndex(
+    duplicateScope === 'manual' ? (await listManualTransactions()).filter((t) => (t.accountId ?? null) === accountId) : await listTransactions(),
+  );
   const appTypes = profile.options.typeValues === 'app';
   const hasTypeColumn = !!profile.columnMap.type && !appTypes;
   const ignoreStates = new Set(profile.options.ignoreStates.map((s) => s.toUpperCase()));
@@ -70,7 +75,9 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
     const base = n === 1 ? row.hashKey : `${row.hashKey}#${n}`;
     hashed.push({ row, hash: await sha256Hex(base), feeHash: await sha256Hex(`${base}|fee`) });
   }
-  const existing = await findExistingHashes(hashed.flatMap((h) => [h.hash, h.feeHash]));
+  const existing = await findExistingHashes(hashed.flatMap((h) => [h.hash, h.feeHash]), accountId);
+  // Ficheiro já importado noutra conta? (provavelmente escolheu-se a conta errada)
+  const otherAccountMatches = await hashesInOtherAccounts(hashed.map((h) => h.hash), accountId);
 
   const rows: DraftRow[] = [];
   const makeRow = async (
@@ -167,6 +174,8 @@ export async function buildDraft(args: BuildArgs): Promise<ImportDraft> {
     errors: parsed.errors,
     warnings: parsed.warnings,
     duplicateScope,
+    accountId,
+    ...(otherAccountMatches.length ? { otherAccountMatches } : {}),
   };
   // Regras de descrição: substituem a descrição (e o comerciante) antes da validação.
   return applyDescriptionRules(draft, await listDescriptionRules(), rules);

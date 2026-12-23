@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
+  Account,
   Category,
   CategoryRule,
   DescriptionRule,
@@ -21,6 +22,7 @@ export class AppDB extends Dexie {
   settings!: Table<Settings, string>;
   drafts!: Table<ImportDraft, string>;
   descriptionRules!: Table<DescriptionRule, string>;
+  accounts!: Table<Account, string>;
 
   constructor(name = 'expense-tracker') {
     super(name);
@@ -54,6 +56,12 @@ export class AppDB extends Dexie {
             if (c.parentId === undefined) c.parentId = null;
           }),
       );
+
+    // Versão 5: contas. As transações existentes ficam sem conta (accountId null).
+    this.version(5).stores({
+      accounts: 'id, order',
+      transactions: 'id, date, categoryId, type, importHash, importBatchId, source, accountId',
+    });
   }
 }
 

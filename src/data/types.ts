@@ -24,6 +24,8 @@ export interface Classification {
 
 export interface Transaction {
   id: string;
+  /** Conta a que pertence. null (ou ausente) = sem conta. */
+  accountId?: string | null;
   date: ISODate;
   /** Só CSV: data de conclusão no banco (pode ser o dia seguinte ou null se ainda pendente). */
   completedDate?: ISODate | null;
@@ -45,6 +47,24 @@ export interface Transaction {
   importBatchId: string | null;
   importHash: string | null;
   classification: Classification | null;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+/** Conta criada pelo utilizador (banco, conta partilhada, corretora…). A app não cria contas sozinha. */
+export interface Account {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  currency: string;
+  /** Parte do utilizador, de 0 a 1 (1 = conta só dele). Usado a partir da Fase C. */
+  share: number;
+  /** O que é o dinheiro que entra: receita, transferência de outra conta, ou perguntar na importação. Fase C. */
+  incomingAs: 'income' | 'transfer' | 'ask';
+  /** Conta de corretora (destino dos investimentos). Fase D. */
+  isInvestment: boolean;
+  order: number;
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
 }
@@ -122,11 +142,14 @@ export interface ImportProfile {
      */
     typeValues?: 'revolut' | 'app';
   };
+  /** Última conta para onde se importou com este formato (sugestão). */
+  lastAccountId?: string | null;
   updatedAt: ISODateTime;
 }
 
 export interface ImportBatch {
   id: string;
+  accountId?: string | null;
   fileName: string;
   profileId: string;
   importedAt: ISODateTime;
@@ -154,6 +177,10 @@ export interface Settings {
   backupReminderEnabled: boolean;
   /** true depois de o utilizador concluir (ou ignorar) o ecrã de primeiro arranque. */
   onboardingDone: boolean;
+  /** Última conta usada no registo manual. */
+  lastManualAccountId?: string | null;
+  /** O utilizador escondeu o convite para criar contas. */
+  accountsIntroDismissed?: boolean;
 }
 
 /* ───────────── Rascunho de importação (não faz parte do backup) ───────────── */
@@ -242,7 +269,11 @@ export interface ImportDraft {
   rulesLearned?: number;
   /** Com que transações se procuram possíveis duplicados: só as manuais (Revolut) ou todas (outros ficheiros). */
   duplicateScope?: 'manual' | 'all';
+  /** Conta para onde se está a importar (null = sem conta). */
+  accountId?: string | null;
+  /** Linhas do ficheiro que já existem noutra conta (provavelmente a conta errada). */
+  otherAccountMatches?: { accountId: string | null; count: number }[];
 }
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 

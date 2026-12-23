@@ -16,7 +16,8 @@
     "e2e:desc": "node scripts/e2e-desc.mjs",
     "e2e:cat": "node scripts/e2e-cat.mjs",
     "e2e:xlsx": "node scripts/e2e-xlsx.mjs",
-    "e2e:type": "node scripts/e2e-type.mjs"
+    "e2e:type": "node scripts/e2e-type.mjs",
+    "e2e:acc": "node scripts/e2e-acc.mjs"
   },
   "type": "module",
   "dependencies": {

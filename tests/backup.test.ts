@@ -15,7 +15,7 @@ import { backupFileName, canShareFiles, shareOrDownload, xlsxFileName } from '..
 const L: XlsxLabels = {
   sheetTransactions: 'Transações', sheetSummary: 'Resumo', sheetCategories: 'Categorias',
   date: 'Data', description: 'Descrição', merchant: 'Comerciante', category: 'Categoria', subcategory: 'Subcategoria', type: 'Tipo', amount: 'Montante',
-  currency: 'Moeda', amountEur: 'Montante EUR', rate: 'Taxa', source: 'Origem',
+  currency: 'Moeda', amountEur: 'Montante EUR', rate: 'Taxa', source: 'Origem', account: 'Conta',
   types: { expense: 'Despesa', income: 'Receita', investment: 'Investimento', transfer: 'Transferência' }, sources: { manual: 'Manual', csv: 'CSV' },
   noCategory: 'Sem categoria', expenses: 'Despesas (EUR)', income: 'Receitas (EUR)', investments: 'Investimento (EUR)', investedNet: 'Investido', total: 'Total', note: 'nota',
   catName: 'Nome', catParent: 'Categoria principal', catIcon: 'Ícone', catColor: 'Cor', catOrder: 'Ordem', catCount: 'Transações',
@@ -59,7 +59,7 @@ describe('Excel (XLSX)', () => {
     expect(sheets.map((s: { sheet: string }) => s.sheet)).toEqual(['Transações', 'Resumo', 'Categorias']);
 
     const rows = (sheets[0] as { data: unknown[][] }).data;
-    expect(rows[0]).toEqual(['Data', 'Descrição', 'Comerciante', 'Categoria', 'Subcategoria', 'Tipo', 'Montante', 'Moeda', 'Montante EUR', 'Taxa', 'Origem']);
+    expect(rows[0]).toEqual(['Data', 'Descrição', 'Comerciante', 'Categoria', 'Subcategoria', 'Tipo', 'Montante', 'Moeda', 'Montante EUR', 'Taxa', 'Origem', 'Conta']);
     expect(rows.length).toBe(1 + data.transactions.length);
     const first = rows[1];
     expect(first[0]).toBeInstanceOf(Date);
@@ -125,7 +125,7 @@ describe('backup ZIP', () => {
     expect(Object.keys(files).sort()).toEqual(['backup.json', 'manifest.json']);
     const m = JSON.parse(strFromU8(files['manifest.json']));
     expect(m).toMatchObject({ appName: BACKUP_APP_NAME, schemaVersion: SCHEMA_VERSION, exportedAt: '2026-12-19T10:00:00.000Z' });
-    expect(m.counts).toEqual({ transactions: 6, categories: 2, rules: 1, descriptionRules: 1, profiles: 0, batches: 1, fxRates: 1, settings: 1 });
+    expect(m.counts).toEqual({ transactions: 6, accounts: 0, categories: 2, rules: 1, descriptionRules: 1, profiles: 0, batches: 1, fxRates: 1, settings: 1 });
     expect(m.checksum).toBe(await sha256HexBytes(files['backup.json']));
     expect(manifest.checksum).toBe(m.checksum);
   });
@@ -140,7 +140,7 @@ describe('backup ZIP', () => {
     const manifest = { appName: BACKUP_APP_NAME, schemaVersion: SCHEMA_VERSION, exportedAt: 'x', counts: countsOf(backup as BackupData), checksum: await sha256HexBytes(bytes), ...over };
     return zipSync({ 'backup.json': tamper ? strToU8(JSON.stringify(backup) + ' ') : bytes, 'manifest.json': strToU8(JSON.stringify(manifest)) });
   };
-  const empty: BackupData = { transactions: [], categories: [], rules: [], descriptionRules: [], profiles: [], batches: [], fxRates: [], settings: null };
+  const empty: BackupData = { transactions: [], accounts: [], categories: [], rules: [], descriptionRules: [], profiles: [], batches: [], fxRates: [], settings: null };
 
   it.each([
     ['ficheiro que não é ZIP', () => Promise.resolve(strToU8('isto não é um zip')), 'NOT_ZIP'],

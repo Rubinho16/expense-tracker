@@ -41,7 +41,7 @@ Transferir 500 € da conta pessoal para a conta partilhada não é gasto. Gasto
 - Criar, editar, reordenar e apagar contas a qualquer momento (Definições → Contas).
 - Apagar uma conta com transações: o utilizador escolhe **mover** as transações para outra conta ou **apagá-las** (com confirmação explícita e "Desfazer").
 - **A app não cria contas com nomes de bancos.** As contas são só as que o utilizador cria.
-- Migração: as transações que já existem precisam de uma conta. Na primeira abertura depois da atualização, a app pede para criar a primeira conta (nome à escolha); se o utilizador não quiser, usa uma conta genérica "Conta principal" (100%, entradas = receita), que pode renomear ou apagar.
+- Migração: as transações que já existem ficam **sem conta** (como "sem categoria"); nenhuma conta é criada pela app. Um convite na lista sugere criar a primeira conta, e ao criá-la a app oferece-se para pôr nela as transações sem conta. Também se podem atribuir em lote.
 - Os perfis de CSV (por exemplo o do Revolut) são formatos de ficheiro, não contas: um formato pode ser usado em várias contas.
 - Transação nova (registo manual): a conta escolhida da última vez fica por defeito (seletor pequeno, como o da moeda). O caso normal continua com 3 toques.
 
@@ -78,7 +78,7 @@ Transferir 500 € da conta pessoal para a conta partilhada não é gasto. Gasto
 ## 7. Alterações ao modelo de dados (esquema v5)
 
 - Nova tabela `accounts`.
-- `Transaction`: `accountId` (obrigatório), `share` (0 a 1), `type` aceita `'investment'`, `counterAccountId?`, `transferPairId?`.
+- `Transaction`: `accountId` (null = sem conta), `share` (0 a 1), `type` aceita `'investment'`, `counterAccountId?`, `transferPairId?`.
 - `ImportBatch`, `ImportDraft`: `accountId`.
 - `ImportProfile`: `lastAccountId?` (sugestão de conta).
 - `Settings`: `lastManualAccountId?`.
@@ -89,8 +89,8 @@ Transferir 500 € da conta pessoal para a conta partilhada não é gasto. Gasto
 
 | Fase | Conteúdo | Pronto quando |
 |---|---|---|
-| A | Tipo Investimento (formulário, lista, filtro, importação, Excel) e ver e mudar o tipo de cada transação | Um investimento registado ou importado não conta como despesa nem como receita |
-| B | Contas: criar, editar e apagar, conta em cada transação, conta no registo manual e na importação, filtro por conta, duplicados por conta | É possível importar o CSV da conta pessoal e o da partilhada para contas diferentes sem duplicados cruzados |
+| A ✅ | Tipo Investimento (formulário, lista, filtro, importação, Excel) e ver e mudar o tipo de cada transação | Um investimento registado ou importado não conta como despesa nem como receita |
+| B ✅ | Contas: criar, editar e apagar, conta em cada transação, conta no registo manual e na importação, filtro por conta, duplicados por conta | É possível importar o CSV da conta pessoal e o da partilhada para contas diferentes sem duplicados cruzados |
 | C | Partilha: `share` por conta e por transação, lista mostra a parte, entradas da conta partilhada como transferências | Importar a conta partilhada mostra 50% de cada despesa; as contribuições não contam |
 | D | Transferências: conta de destino, emparelhar as duas pontas, corretora nos investimentos | Uma transferência pessoal → partilhada importada nas duas contas conta uma vez e fica ligada |
 

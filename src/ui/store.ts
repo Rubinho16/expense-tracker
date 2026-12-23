@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Category, Settings } from '../data/types';
-import { getSettings, listCategories, updateSettings } from '../data/repository';
+import type { Account, Category, Settings } from '../data/types';
+import { getSettings, listAccounts, listCategories, updateSettings } from '../data/repository';
 import { detectLanguage, setLanguage } from '../i18n';
 import { prefetchLatest, resolvePendingFx } from '../domain/fx';
 
@@ -15,12 +15,13 @@ export interface AppState {
   ready: boolean;
   settings: Settings | null;
   categories: Category[];
+  accounts: Account[];
   /** Incrementa sempre que as transações mudam (para as listas recarregarem). */
   dataVersion: number;
   toast: ToastState | null;
 }
 
-let state: AppState = { ready: false, settings: null, categories: [], dataVersion: 0, toast: null };
+let state: AppState = { ready: false, settings: null, categories: [], accounts: [], dataVersion: 0, toast: null };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<AppState>) {
@@ -31,7 +32,7 @@ function set(next: Partial<AppState>) {
 export async function initApp(): Promise<void> {
   const settings = await getSettings(detectLanguage());
   setLanguage(settings.language);
-  set({ settings, categories: await listCategories(), ready: true });
+  set({ settings, categories: await listCategories(), accounts: await listAccounts(), ready: true });
   void syncFx();
   window.addEventListener('online', () => void syncFx());
 }
@@ -50,8 +51,12 @@ async function syncFx(): Promise<void> {
 export async function reloadAll(): Promise<void> {
   const settings = await getSettings(detectLanguage());
   setLanguage(settings.language);
-  set({ settings, categories: await listCategories() });
+  set({ settings, categories: await listCategories(), accounts: await listAccounts() });
   bumpData();
+}
+
+export async function refreshAccounts(): Promise<void> {
+  set({ accounts: await listAccounts() });
 }
 
 export async function refreshCategories(): Promise<void> {

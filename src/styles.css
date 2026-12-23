@@ -356,3 +356,18 @@ input[type='search'], input[type='date'] {
 .type-seg .btn { flex: 1; }
 
 .type-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* ---- Contas ---- */
+.acc-row { margin-top: 8px; display: flex; }
+.acc-btn { min-height: 40px; padding: 0 12px; font-weight: 500; }
+.acc-tag { display: inline-block; margin-left: 6px; font-size: .75rem; color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.acc-list .row-btn { gap: 10px; align-items: center; }
+.acc-list .dot { width: 30px; height: 30px; font-size: 1rem; }
+.filters .acc-filter { flex: 1 1 100%; min-width: 0; margin-top: 0; }
+.acc-intro { display: flex; flex-direction: column; gap: 8px; border-color: var(--primary); }
+
+/* Barra de selecao numa so linha (desliza na horizontal): nao tapa a lista */
+.selbar { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.selbar::-webkit-scrollbar { display: none; }
+.selbar .btn { flex: none; white-space: nowrap; }
+.screen.selecting { padding-bottom: 130px; }

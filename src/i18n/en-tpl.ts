@@ -1,6 +1,8 @@
 import type { ptTpl } from './pt-tpl';
 
 export const enTpl: Record<keyof typeof ptTpl, string> = {
+  'batches.countOne': '1 transaction',
+  'tx.typeChangedOne': 'Type changed on 1 transaction',
   'tpl.title': 'Import from another Excel',
   'tpl.text': 'Download the template, paste your transactions into it on your PC and import it here. The app reads the categories from the file.',
   'tpl.download': 'Download import template',

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, getLanguage, type Key } from '../i18n';
-import { TX_TYPES, type CategoryRule, type DraftRow, type ImportDraft } from '../data/types';
+import { TX_TYPES, type Account, type CategoryRule, type DraftRow, type ImportDraft } from '../data/types';
 import { categoryUsageCounts, createCategory, deleteDraft, listCategories, listRules, saveDraft, upsertDescriptionRule } from '../data/repository';
 import { suggestEmoji } from '../domain/emoji';
 import { COLORS } from './categoryDefaults';
@@ -19,6 +19,10 @@ import { reasonText } from './reason';
 import { Sheet } from './Sheet';
 
 const LEVEL_ICON = { high: '✅', medium: '🟡', low: '🔴' } as const;
+
+function draft0Account(d: ImportDraft, accounts: Account[]): Account | undefined {
+  return d.accountId ? accounts.find((a) => a.id === d.accountId) : undefined;
+}
 const TYPES = TX_TYPES;
 /** Linhas mostradas de cada vez (ficheiros com milhares de linhas). */
 const PAGE = 200;
@@ -34,7 +38,9 @@ interface Summary {
  * de transações. As que não forem validadas ficam aqui em stand-by (o rascunho é persistente).
  */
 export function ValidationWindow(props: { initial: ImportDraft; onFinished: () => void; onExit: () => void }) {
-  const { categories } = useApp();
+  const { categories, accounts } = useApp();
+  const accName = (id: string | null) => (id ? (accounts.find((a) => a.id === id)?.name ?? '?') : t('acc.none'));
+  const thisAcc = draft0Account(props.initial, accounts);
   const lang = getLanguage();
   const [draft, setDraft] = useState(props.initial);
   const [filter, setFilter] = useState<Filter>('review');
@@ -246,8 +252,12 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
       <header class="screen-head">
         <button class="icon-btn" aria-label={t('v.exit')} title={t('v.exit')} onClick={() => void leave()}>←</button>
         <h1>{t('import.title')}</h1>
-        <span class="muted small-text">{draft.fileName}</span>
+        <span class="muted small-text">{thisAcc ? `${thisAcc.icon} ${thisAcc.name} · ` : ''}{draft.fileName}</span>
       </header>
+
+      {draft.otherAccountMatches && draft.otherAccountMatches[0].count >= Math.max(1, Math.ceil(draft.rows.filter((r) => !r.isFee).length / 2)) && (
+        <p class="warn" role="status">⚠️ {t('acc.wrongAccount', { n: draft.otherAccountMatches[0].count, name: accName(draft.otherAccountMatches[0].accountId) })}</p>
+      )}
 
       <div class="counters" role="group">
         <button class={'counter' + (filter === 'review' ? ' active' : '')} onClick={() => setFilter('review')}>{s.total} {t('v.lines')}</button>
