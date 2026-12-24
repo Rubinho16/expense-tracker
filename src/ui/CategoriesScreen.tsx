@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import type { Category } from '../data/types';
 import { categoryUsageCounts, createCategory, deleteCategory, RepoError, reorderCategories, updateCategory } from '../data/repository';
 import { childrenOf, topCategories, treeOrder } from '../domain/categories';
-import { EMOJI_CHOICES, lastGrapheme, suggestEmoji } from '../domain/emoji';
+import { EMOJI_CHOICES, lastGrapheme, suggestUniqueEmoji } from '../domain/emoji';
 import { navigate, refreshCategories, useApp } from './store';
 import { COLORS } from './categoryDefaults';
 import { Sheet } from './Sheet';
@@ -73,7 +73,8 @@ export function CategoryForm(props: { initial?: Category; parentId?: string | nu
 
   const hasChildren = !!init && categories.some((c) => c.parentId === init.id);
   const parentOptions = topCategories(categories).filter((c) => c.id !== init?.id);
-  const auto = !iconTouched ? suggestEmoji(name) : null;
+  // Por defeito, cada categoria tem um ícone que mais nenhuma usa.
+  const auto = !iconTouched ? suggestUniqueEmoji(name, categories.filter((c) => c.id !== init?.id).map((c) => c.icon)) : null;
   const shownIcon = iconTouched ? icon : (auto ?? icon);
 
   const save = async (e: Event) => {

@@ -97,6 +97,16 @@ export function suggestEmoji(name: string): string | null {
 /** Emojis para escolher com um toque (sem repetidos). */
 export const EMOJI_CHOICES: string[] = [...new Set(RULES.map(([, e]) => e).concat(['🏷️', '❤️', '⭐', '🎯', '🧠', '🍎', '🥦', '🍷', '🎂', '🏖️', '⚽', '🎨', '📷', '🔧', '🚿', '🧾']))];
 
+/**
+ * Como suggestEmoji, mas nunca devolve um emoji que já está em uso (used): se o sugerido já existe noutra
+ * categoria, ou o nome não sugere nenhum, escolhe o primeiro livre da lista. Só devolve null se já estiverem todos usados.
+ */
+export function suggestUniqueEmoji(name: string, used: string[]): string | null {
+  const taken = new Set(used);
+  const s = suggestEmoji(name);
+  if (s && !taken.has(s)) return s;
+  return EMOJI_CHOICES.find((e) => e !== '🏷' && !taken.has(e)) ?? null;
+}
 /** Último "carácter" visível (um emoji pode ocupar vários códigos, por exemplo 👨‍👩‍👧 ou 🇵🇹). */
 export function lastGrapheme(s: string): string {
   const text = s.trim();
