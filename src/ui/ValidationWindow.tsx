@@ -17,6 +17,7 @@ import { ClearableInput } from './ClearableInput';
 import { categoryLabel } from '../domain/categories';
 import { myAmount, myBase, shareOf } from '../domain/share';
 import { reasonText } from './reason';
+import { buildDescIndex, suggestDescriptions, type DescEntry } from '../domain/descSuggest';
 import { Sheet } from './Sheet';
 
 const LEVEL_ICON = { high: '✅', medium: '🟡', low: '🔴' } as const;
@@ -62,6 +63,11 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
   const [descText, setDescText] = useState('');
   const [asRule, setAsRule] = useState(false);
   const [limit, setLimit] = useState(PAGE);
+  // Descrições já usadas nas transações, para sugerir ao renomear.
+  const [descIndex, setDescIndex] = useState<DescEntry[]>([]);
+  useEffect(() => {
+    void listTransactions().then((txs) => setDescIndex(buildDescIndex(txs)));
+  }, []);
 
   // Rascunho persistente: guarda depois de cada alteração e ao sair da página.
   const finished = useRef(false);
@@ -617,7 +623,7 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
               <div class="desc-edit">
                 <div>
                   <div class="label">{t('v.description')}</div>
-                  <ClearableInput value={descText} maxLength={200} ariaLabel={t('v.description')} onValue={setDescText} />
+                  <ClearableInput value={descText} maxLength={200} ariaLabel={t('v.description')} onValue={setDescText} suggestions={suggestDescriptions(descIndex, descText)} />
                 </div>
                 {descText.trim() && descText.trim() !== csvDescription(single) && (
                   <label class="switch">

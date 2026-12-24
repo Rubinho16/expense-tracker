@@ -414,3 +414,16 @@ input[type='search'], input[type='date'] {
 .fchip.small button { min-width: 28px; min-height: 28px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .fdates { display: flex; gap: 8px; margin-top: 8px; }
 .fdates label { flex: 1; min-width: 0; }
+
+/* ---- Sugestões de descrição ---- */
+.clearable .suggest {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 15; list-style: none; margin: 0; padding: 4px 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
+  max-height: 240px; overflow-y: auto;
+}
+.clearable .suggest button {
+  display: block; width: 100%; min-height: 44px; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.clearable .suggest li + li button { border-top: 1px solid var(--border); }
+.clearable .suggest button:active { background: color-mix(in srgb, var(--primary) 12%, transparent); }

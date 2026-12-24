@@ -77,6 +77,23 @@ await page.fill('input.search', 'xyz');
 ok(await page.isVisible('text=Nenhuma transação encontrada'), 'pesquisa sem resultados');
 await page.fill('input.search', 'lidl');
 ok(await page.isVisible('.tx-row'), 'pesquisa encontra');
+await page.fill('input.search', '');
+// Sugestões de descrição: escrever as primeiras letras mostra as já usadas; tocar escolhe
+await page.click('button.fab');
+await page.waitForSelector('.amount-input');
+await page.keyboard.type('3');
+await page.click('input[aria-label="Descrição (opcional)"]');
+await page.keyboard.type('li');
+await page.waitForSelector('.suggest button:has-text("Lidl Budapest")');
+ok((await page.locator('.suggest button').count()) === 1, 'escrever "li" sugere "Lidl Budapest"');
+await page.click('.suggest button:has-text("Lidl Budapest")');
+ok((await page.inputValue('input[aria-label="Descrição (opcional)"]')) === 'Lidl Budapest', 'tocar na sugestão preenche a descrição');
+ok(!(await page.isVisible('.suggest')), 'depois de escolher, a lista fecha');
+ok(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Descrição (opcional)'), 'o campo continua com o foco (teclado aberto)');
+await page.fill('input[aria-label="Descrição (opcional)"]', 'xq');
+ok(!(await page.isVisible('.suggest')), 'sem descrições começadas por "xq": sem lista');
+await page.click('button[aria-label="Voltar"]');
+await page.waitForSelector('.tx-row');
 
 // Ditado: sem suporte -> sem botão (Chrome headless pode ter a API; apenas reporta)
 await page.click('.tx-row');

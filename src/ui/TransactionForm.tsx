@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, getLanguage } from '../i18n';
 import { TX_TYPES, usesCategory, type Transaction, type TxType } from '../data/types';
 import {
@@ -7,6 +7,7 @@ import {
   deleteTransaction,
   getTransaction,
   getTransferPartner,
+  listTransactions,
   restoreTransaction,
   unlinkTransfer,
   updateTransaction,
@@ -22,6 +23,7 @@ import { AccountPicker } from './AccountPicker';
 import { ShareInput } from './ShareInput';
 import { formatMoney as fmt } from '../domain/money';
 import { accountShort } from '../domain/txList';
+import { buildDescIndex, suggestDescriptions, type DescEntry } from '../domain/descSuggest';
 import { CategoryChips } from './CategoryChips';
 import { CurrencyPicker } from './CurrencyPicker';
 import { MicButton } from './MicButton';
@@ -68,9 +70,13 @@ export function TransactionForm(props: { editId?: string }) {
 
   const editing = !!props.editId;
 
+  // Descrições já usadas, para sugerir enquanto se escreve.
+  const [descIndex, setDescIndex] = useState<DescEntry[]>([]);
   useEffect(() => {
     categoryUsageCounts().then(setCounts);
+    void listTransactions().then((txs) => setDescIndex(buildDescIndex(txs)));
   }, []);
+  const descSuggestions = useMemo(() => suggestDescriptions(descIndex, description), [descIndex, description]);
 
   useEffect(() => {
     if (!props.editId) return;
@@ -303,7 +309,7 @@ export function TransactionForm(props: { editId?: string }) {
         <div>
           <div class="label">{t('form.description')}</div>
           <div class="desc-row">
-            <ClearableInput value={description} maxLength={200} ariaLabel={t('form.description')} onValue={setDescription} />
+            <ClearableInput value={description} maxLength={200} ariaLabel={t('form.description')} onValue={setDescription} suggestions={descSuggestions} />
             <MicButton onText={(txt) => setDescription((d) => (d ? `${d} ${txt}` : txt))} />
           </div>
           {orig?.originalDescription && <p class="muted small-text">{t('form.fileDescription', { text: orig.originalDescription })}</p>}

@@ -19,6 +19,7 @@ export const enList = {
   'tx.transferOwn': 'Transfer between your accounts',
   'acc.shortName': 'Short name',
   'acc.shortNameHint': 'This is what the transaction list shows (for example, "Joint").',
+  'form.suggestions': 'Suggestions',
   'form.fileDescription': 'Description in the file: {text}',
   'form.pairLegs': 'Linked transfer: {from} ({a}) → {to} ({b}), {date}',
 };

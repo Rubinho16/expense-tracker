@@ -19,6 +19,7 @@ export const ptList = {
   'tx.transferOwn': 'Transferência entre as tuas contas',
   'acc.shortName': 'Nome curto',
   'acc.shortNameHint': 'É o que aparece na lista de transações (por exemplo, "Casal").',
+  'form.suggestions': 'Sugestões',
   'form.fileDescription': 'Descrição no ficheiro: {text}',
   'form.pairLegs': 'Transferência ligada: {from} ({a}) → {to} ({b}), {date}',
 } as const;
