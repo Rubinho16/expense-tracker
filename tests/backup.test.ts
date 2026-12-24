@@ -125,7 +125,7 @@ describe('backup ZIP', () => {
     expect(Object.keys(files).sort()).toEqual(['backup.json', 'manifest.json']);
     const m = JSON.parse(strFromU8(files['manifest.json']));
     expect(m).toMatchObject({ appName: BACKUP_APP_NAME, schemaVersion: SCHEMA_VERSION, exportedAt: '2026-12-19T10:00:00.000Z' });
-    expect(m.counts).toEqual({ transactions: 6, accounts: 0, categories: 2, rules: 1, descriptionRules: 1, profiles: 0, batches: 1, fxRates: 1, settings: 1 });
+    expect(m.counts).toEqual({ transactions: 6, accounts: 0, balanceChecks: 0, categories: 2, rules: 1, descriptionRules: 1, profiles: 0, batches: 1, fxRates: 1, settings: 1 });
     expect(m.checksum).toBe(await sha256HexBytes(files['backup.json']));
     expect(manifest.checksum).toBe(m.checksum);
   });
@@ -140,7 +140,7 @@ describe('backup ZIP', () => {
     const manifest = { appName: BACKUP_APP_NAME, schemaVersion: SCHEMA_VERSION, exportedAt: 'x', counts: countsOf(backup as BackupData), checksum: await sha256HexBytes(bytes), ...over };
     return zipSync({ 'backup.json': tamper ? strToU8(JSON.stringify(backup) + ' ') : bytes, 'manifest.json': strToU8(JSON.stringify(manifest)) });
   };
-  const empty: BackupData = { transactions: [], accounts: [], categories: [], rules: [], descriptionRules: [], profiles: [], batches: [], fxRates: [], settings: null };
+  const empty: BackupData = { transactions: [], accounts: [], balanceChecks: [], categories: [], rules: [], descriptionRules: [], profiles: [], batches: [], fxRates: [], settings: null };
 
   it.each([
     ['ficheiro que não é ZIP', () => Promise.resolve(strToU8('isto não é um zip')), 'NOT_ZIP'],

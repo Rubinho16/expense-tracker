@@ -10,6 +10,7 @@ import {
   SCHEMA_VERSION,
   type Category,
   type Account,
+  type BalanceCheck,
   type CategoryRule,
   type DescriptionRule,
   type FxRate,
@@ -26,7 +27,7 @@ import {
 export const newId = (): string => crypto.randomUUID();
 
 export class RepoError extends Error {
-  constructor(public code: 'EMPTY_NAME' | 'DUPLICATE_NAME' | 'NOT_FOUND' | 'INVALID_TARGET' | 'INVALID_PARENT' | 'SAME_TEXT', message?: string) {
+  constructor(public code: 'EMPTY_NAME' | 'DUPLICATE_NAME' | 'NOT_FOUND' | 'INVALID_TARGET' | 'INVALID_PARENT' | 'SAME_TEXT' | 'INVALID', message?: string) {
     super(message ?? code);
     this.name = 'RepoError';
   }
@@ -374,6 +375,7 @@ export async function createAccount(input: AccountInput): Promise<Account> {
       share: input.share ?? 1,
       incomingAs: input.incomingAs ?? 'income',
       isInvestment: input.isInvestment ?? false,
+      ...(input.balanceReminderDays !== undefined ? { balanceReminderDays: input.balanceReminderDays } : {}),
       ...(input.shortName?.trim() ? { shortName: input.shortName.trim() } : {}),
       order: all.reduce((m, a) => Math.max(m, a.order), -1) + 1,
       createdAt: ts,
@@ -432,6 +434,8 @@ export async function setTransactionsAccount(ids: string[], accountId: string | 
 
 export interface AccountDeletion {
   account: Account;
+  /** Saldos conferidos da conta (apagados com ela). */
+  checks?: BalanceCheck[];
   /** Transações antes da operação (movidas ou apagadas), para o "Desfazer". */
   transactions: Transaction[];
   deleted: boolean;
@@ -442,7 +446,7 @@ export interface AccountDeletion {
  * ou são apagadas com `deleteTransactions`.
  */
 export async function deleteAccount(id: string, opts: { moveTo: string | null } | { deleteTransactions: true }): Promise<AccountDeletion> {
-  return db.transaction('rw', [db.accounts, db.transactions], async () => {
+  return db.transaction('rw', [db.accounts, db.transactions, db.balanceChecks], async () => {
     const account = await db.accounts.get(id);
     if (!account) throw new RepoError('NOT_FOUND');
     const moveTo = 'moveTo' in opts ? opts.moveTo : null;
@@ -455,8 +459,10 @@ export async function deleteAccount(id: string, opts: { moveTo: string | null } 
       const share = moveTo ? ((await db.accounts.get(moveTo))?.share ?? 1) : 1;
       for (const t of transactions) await db.transactions.put({ ...t, accountId: moveTo, share, updatedAt: ts });
     }
+    const checks = await db.balanceChecks.where('accountId').equals(id).toArray();
+    await db.balanceChecks.bulkDelete(checks.map((c) => c.id));
     await db.accounts.delete(id);
-    return { account, transactions, deleted };
+    return { account, transactions, deleted, checks };
   });
 }
 
@@ -472,11 +478,28 @@ export async function applyShareToAccount(accountId: string, share: number): Pro
 }
 
 export async function undoAccountDeletion(d: AccountDeletion): Promise<void> {
-  await db.transaction('rw', [db.accounts, db.transactions], async () => {
+  await db.transaction('rw', [db.accounts, db.transactions, db.balanceChecks], async () => {
     await db.accounts.put(d.account);
     await db.transactions.bulkPut(d.transactions);
+    if (d.checks?.length) await db.balanceChecks.bulkPut(d.checks);
   });
 }
+
+/* ───────────── Conferência de saldos ───────────── */
+/** Saldos conferidos (todos, ou só os de uma conta). */
+export const listBalanceChecks = (accountId?: string): Promise<BalanceCheck[]> =>
+  accountId ? db.balanceChecks.where('accountId').equals(accountId).toArray() : db.balanceChecks.toArray();
+/** Guarda um saldo conferido. O saldo anterior fica no histórico (é o ponto de partida deste). */
+export async function addBalanceCheck(input: { accountId: string; date: ISODate; balance: number }): Promise<BalanceCheck> {
+  if (!(await db.accounts.get(input.accountId))) throw new RepoError('NOT_FOUND');
+  if (!Number.isFinite(input.balance)) throw new RepoError('INVALID');
+  const ts = nowIso();
+  const c: BalanceCheck = { id: newId(), accountId: input.accountId, date: input.date, balance: input.balance, createdAt: ts, updatedAt: ts };
+  await db.balanceChecks.add(c);
+  return c;
+}
+export const deleteBalanceCheck = (id: string) => db.balanceChecks.delete(id);
+export const restoreBalanceCheck = (c: BalanceCheck) => db.balanceChecks.put(c);
 
 /* ───────────── Regras aprendidas ───────────── */
 

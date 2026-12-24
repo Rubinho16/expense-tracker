@@ -8,6 +8,7 @@ Esquema atual: **versão 5** (`SCHEMA_VERSION`).
 | 1 | Transações, categorias, regras, perfis, lotes, taxas, definições |
 | 2 | Tabela `drafts` (rascunho da importação de CSV). Campo opcional `Transaction.completedDate` |
 | 5 | Contas: tabela `accounts`, `Transaction.accountId`, `ImportBatch.accountId`, `ImportProfile.lastAccountId` (as transações existentes ficam sem conta) |
+| 6 | Conferência de saldos: tabela `balanceChecks`, `Account.balanceReminderDays`, `Account.balanceSnoozedUntil` |
 | 4 | Subcategorias: campo `Category.parentId` (as categorias existentes passam a principais) |
 | 3 | Tabela `descriptionRules` (regras manuais de substituição da descrição). Campo opcional `Transaction.originalDescription` |
 
@@ -179,3 +180,13 @@ Backups de versões anteriores são migrados (um backup v2 não tem `description
 - **Transações:** Data (data real), Descrição, Comerciante, Categoria (principal), Subcategoria, Tipo, Montante (número, moeda original), Moeda, Montante EUR (número), Taxa, Origem. Cabeçalho fixo e filtros ativos.
 - **Resumo:** total em EUR por categoria principal × mês (as subcategorias somam na principal), para despesas e receitas; e um bloco Investimento com o investido líquido por mês (mês de `date`), em dois blocos: despesas (valor positivo gasto, com reembolsos a abater) e receitas. Transferências não entram.
 - **Categorias:** nome, categoria principal (vazia nas principais), ícone, cor, ordem e número de transações.
+
+## Conferência de saldos (v6)
+
+`BalanceCheck`: `{ id, accountId, date, balance, createdAt, updatedAt }`. Saldo que o utilizador viu no banco, na moeda da conta. Cada saldo conferido fica guardado.
+
+- O valor calculado **não é guardado**: `reconcile()` (`src/domain/balance.ts`) calcula-o sempre a partir do saldo conferido anterior: `calculado(k) = saldo(k−1) + Σ amount` das transações da conta, na moeda da conta, entre as duas conferências. Editar uma transação antiga atualiza logo as diferenças.
+- A primeira conferência de uma conta é o ponto de partida.
+- No próprio dia de uma conferência, só contam as transações registadas antes dela (`createdAt`).
+- Usa `amount` (o total do banco), não a parte do utilizador. Transferências, comissões e investimentos contam com o sinal real.
+- `Account.balanceReminderDays`: 7, 14, 30 ou 0 (desligado). Ausente = 7. `balanceSnoozedUntil`: "lembrar amanhã".

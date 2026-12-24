@@ -133,6 +133,7 @@ export function RestoreSection() {
             <p>{line('restore.resultCat', state.result.categories)}</p>
             <p>{line('restore.resultRules', state.result.rules)}</p>
             <p>{line('restore.resultDescRules', state.result.descriptionRules)}</p>
+            {state.result.balanceChecks.added + state.result.balanceChecks.updated + state.result.balanceChecks.ignored > 0 && <p>{line('restore.resultChecks', state.result.balanceChecks)}</p>}
             <button class="btn primary" onClick={() => setState({ kind: 'idle' })}>{t('v.done')}</button>
           </div>
         </Sheet>

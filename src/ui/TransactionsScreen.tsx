@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, tn, getLanguage } from '../i18n';
-import { TX_TYPES, usesCategory, type Category, type ImportDraft, type Transaction, type TxType } from '../data/types';
+import { TX_TYPES, usesCategory, type Account, type BalanceCheck, type Category, type ImportDraft, type Transaction, type TxType } from '../data/types';
 import {
-  categoryUsageCounts, deleteDraft, deleteTransactions, getDraft, listRules, listTransactions, replaceRules, restoreTransactions,
+  categoryUsageCounts, deleteDraft, listBalanceChecks, updateAccount, deleteTransactions, getDraft, listRules, listTransactions, replaceRules, restoreTransactions,
   setTransactionsAccount, setTransactionsCategory, setTransactionsType,
 } from '../data/repository';
 import { learnFromEdits } from '../import/accept';
@@ -13,12 +13,14 @@ import { findPairCandidates } from '../domain/pairs';
 import { categoryLabel, withDescendants } from '../domain/categories';
 import { formatDay, formatMoney } from '../domain/money';
 import { accountShort, buildItems, dayTotals, rowView, type ListItem, type ViewCtx } from '../domain/txList';
-import { bumpData, changeSettings, navigate, showToast, useApp } from './store';
+import { bumpData, changeSettings, navigate, refreshAccounts, showToast, useApp } from './store';
 import { Sheet } from './Sheet';
 import { AccountList } from './AccountPicker';
 import { CategoryChips } from './CategoryChips';
 import { useDragSelect } from './useDragSelect';
 import { TxFilterSheet } from './TxFilterSheet';
+import { BalanceSheet } from './BalanceSheet';
+import { reminderDue } from '../domain/balance';
 import { activeFilterCount, loadFilters, NONE, periodRange, saveFilters, type TxFilters } from './txFilters';
 
 const PAGE = 150;
@@ -84,6 +86,8 @@ export function TransactionsScreen() {
   const [all, setAll] = useState<Transaction[] | null>(null);
   const [filters, setFilters] = useState<TxFilters>(loadFilters);
   const [filterSheet, setFilterSheet] = useState(false);
+  const [checks, setChecks] = useState<BalanceCheck[]>([]);
+  const [balanceOf, setBalanceOf] = useState<Account | null>(null);
   const [accountSheet, setAccountSheet] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [pending, setPending] = useState<ImportDraft | null>(null);
@@ -108,6 +112,7 @@ export function TransactionsScreen() {
   };
 
   useEffect(() => {
+    void listBalanceChecks().then(setChecks);
     listTransactions().then(setAll);
     getDraft().then((d) => setPending(d ?? null));
   }, [dataVersion]);
@@ -140,6 +145,12 @@ export function TransactionsScreen() {
     [all, query, catById, accById, showUncat, activeCats, activeCatIds, filters.types, activeAccs, range],
   );
   const reminder = useMemo(() => backupReminder(settings, all ?? [], now()), [settings, all]);
+  // Contas com o saldo por conferir há mais tempo do que o escolhido.
+  const dueBalances = useMemo(() => accounts.map((a) => ({ a, due: reminderDue(a, checks, todayIso()) })).filter((x) => x.due), [accounts, checks]);
+  const snooze = async (a: Account) => {
+    await updateAccount(a.id, { balanceSnoozedUntil: addDays(todayIso(), 1) });
+    await refreshAccounts();
+  };
   const pairCount = useMemo(() => (accounts.length > 1 && all ? findPairCandidates(all, accounts).length : 0), [accounts, all]);
   // Transferências ligadas com as duas pontas à vista passam a uma só linha.
   const items = useMemo(() => buildItems(filtered, all ?? []), [filtered, all]);
@@ -330,6 +341,21 @@ export function TransactionsScreen() {
           <button class="btn small primary" onClick={() => navigate('/pairs')}>{t('pairs.review')}</button>
         </section>
       )}
+
+      {dueBalances.length > 0 && !selecting && (
+        <section class="card bal-remind" role="status">
+          {dueBalances.map(({ a, due }) => (
+            <div key={a.id} class="bal-remind-row">
+              <span class="grow">
+                {due!.days === null ? t('bal.remindNever', { name: accountShort(a) }) : tn('bal.remind', due!.days, { name: accountShort(a) })}
+              </span>
+              <button class="btn small primary" onClick={() => setBalanceOf(a)}>{t('bal.remindAction')}</button>
+              <button class="icon-btn" aria-label={t('bal.snooze')} title={t('bal.snooze')} onClick={() => void snooze(a)}>✕</button>
+            </div>
+          ))}
+        </section>
+      )}
+      {balanceOf && <BalanceSheet account={balanceOf} onClose={() => setBalanceOf(null)} />}
 
       {reminder && (
         <section class="card reminder" role="status">

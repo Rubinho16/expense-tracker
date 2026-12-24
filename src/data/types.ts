@@ -60,6 +60,18 @@ export interface Transaction {
   updatedAt: ISODateTime;
 }
 
+/**
+ * Saldo de uma conta conferido pelo utilizador (o que o banco mostra), na moeda da conta.
+ * Cada conferência fica guardada: é o ponto de partida para a seguinte (ver src/domain/balance.ts).
+ */
+export interface BalanceCheck {
+  id: string;
+  accountId: string;
+  date: ISODate;
+  balance: number;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
 /** Conta criada pelo utilizador (banco, conta partilhada, corretora…). A app não cria contas sozinha. */
 export interface Account {
   id: string;
@@ -71,6 +83,10 @@ export interface Account {
   share: number;
   /** O que é o dinheiro que entra: receita, transferência de outra conta, ou perguntar na importação. Fase C. */
   incomingAs: 'income' | 'transfer' | 'ask';
+  /** Lembrete de conferir o saldo, em dias (0 = desligado; ausente = 7). */
+  balanceReminderDays?: number;
+  /** "Lembrar amanhã": o lembrete do saldo fica escondido até esta data. */
+  balanceSnoozedUntil?: ISODate | null;
   /** Nome curto para a lista de transações (ex.: "Casal"). Ausente = derivado do nome. */
   shortName?: string;
   /** Conta de corretora (destino dos investimentos). Fase D. */
@@ -301,5 +317,5 @@ export interface ImportDraft {
   otherAccountMatches?: { accountId: string | null; count: number }[];
 }
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 

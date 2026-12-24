@@ -2,7 +2,7 @@
  * Backup completo (ZIP) e restauro. Formato documentado em docs/data-model.md.
  *
  *   expense-tracker-backup-AAAA-MM-DD.zip
- *     backup.json    { transactions, accounts, categories, rules, descriptionRules, profiles, batches, fxRates, settings }
+ *     backup.json    { transactions, accounts, balanceChecks, categories, rules, descriptionRules, profiles, batches, fxRates, settings }
  *     manifest.json  { appName, schemaVersion, exportedAt, counts, checksum (SHA-256 de backup.json) }
  */
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
@@ -11,6 +11,7 @@ import { newId } from '../data/repository';
 import {
   SCHEMA_VERSION,
   type Account,
+  type BalanceCheck,
   type Category,
   type CategoryRule,
   type DescriptionRule,
@@ -28,6 +29,7 @@ export const BACKUP_APP_NAME = 'expense-tracker';
 export interface BackupData {
   transactions: Transaction[];
   accounts: Account[];
+  balanceChecks: BalanceCheck[];
   categories: Category[];
   rules: CategoryRule[];
   descriptionRules: DescriptionRule[];
@@ -45,17 +47,18 @@ export interface Manifest {
   checksum: string;
 }
 
-const TABLES = ['transactions', 'accounts', 'categories', 'rules', 'descriptionRules', 'profiles', 'batches', 'fxRates'] as const;
+const TABLES = ['transactions', 'accounts', 'balanceChecks', 'categories', 'rules', 'descriptionRules', 'profiles', 'batches', 'fxRates'] as const;
 /** Versão do esquema em que cada tabela passou a existir (backups mais antigos não a têm). */
-const TABLE_SINCE: Partial<Record<keyof BackupData, number>> = { descriptionRules: 3, accounts: 5 };
+const TABLE_SINCE: Partial<Record<keyof BackupData, number>> = { descriptionRules: 3, accounts: 5, balanceChecks: 6 };
 type TableName = (typeof TABLES)[number];
 
 /* ───────────── Exportar ───────────── */
 
 export async function collectBackupData(): Promise<BackupData> {
-  return db.transaction('r', [db.transactions, db.accounts, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.settings], async () => ({
+  return db.transaction('r', [db.transactions, db.accounts, db.balanceChecks, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.settings], async () => ({
     transactions: await db.transactions.toArray(),
     accounts: await db.accounts.orderBy('order').toArray(),
+    balanceChecks: await db.balanceChecks.toArray(),
     categories: await db.categories.orderBy('order').toArray(),
     rules: await db.rules.toArray(),
     descriptionRules: await db.descriptionRules.toArray(),
@@ -70,6 +73,7 @@ export function countsOf(d: BackupData): Manifest['counts'] {
   return {
     transactions: d.transactions.length,
     accounts: d.accounts.length,
+    balanceChecks: d.balanceChecks.length,
     categories: d.categories.length,
     rules: d.rules.length,
     descriptionRules: d.descriptionRules.length,
@@ -124,6 +128,8 @@ const MIGRATIONS: Record<number, (d: RawBackup) => RawBackup> = {
   // v3 -> v4: subcategorias. As categorias antigas passam a principais.
   // v4 -> v5: contas. As transações antigas ficam sem conta.
   4: (d) => ({ ...d, accounts: Array.isArray(d.accounts) ? d.accounts : [] }),
+  // v5 -> v6: saldos conferidos por conta.
+  5: (d) => ({ ...d, balanceChecks: Array.isArray(d.balanceChecks) ? d.balanceChecks : [] }),
   3: (d) => ({
     ...d,
     categories: Array.isArray(d.categories) ? (d.categories as RawBackup[]).map((c) => ({ ...c, parentId: c.parentId ?? null })) : d.categories,
@@ -159,6 +165,8 @@ function validateData(raw: unknown): BackupData {
   needIds('rules', 'id');
   needIds('descriptionRules', 'id');
   needIds('accounts', 'id');
+  needIds('balanceChecks', 'id');
+  if (!arr('balanceChecks').every((c) => typeof c.accountId === 'string' && typeof c.date === 'string' && typeof c.balance === 'number')) throw new BackupError('BAD_DATA');
   if (!arr('accounts').every((a) => typeof a.name === 'string')) throw new BackupError('BAD_DATA');
   if (!arr('descriptionRules').every((r) => typeof r.matchKey === 'string' && typeof r.replacement === 'string')) throw new BackupError('BAD_DATA');
   needIds('profiles', 'id');
@@ -234,11 +242,12 @@ const newer = (a: string | undefined, b: string | undefined) => (a ?? '') > (b ?
 export async function restoreBackup(data: BackupData, mode: RestoreMode): Promise<RestoreResult> {
   const res = Object.fromEntries(TABLES.map((t) => [t, blank()])) as RestoreResult;
 
-  await db.transaction('rw', [db.transactions, db.accounts, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.settings, db.drafts], async () => {
+  await db.transaction('rw', [db.transactions, db.accounts, db.balanceChecks, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.settings, db.drafts], async () => {
     if (mode === 'replace') {
-      await Promise.all([db.transactions, db.accounts, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.drafts].map((t) => t.clear()));
+      await Promise.all([db.transactions, db.accounts, db.balanceChecks, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.drafts].map((t) => t.clear()));
       await db.transactions.bulkPut(data.transactions);
       await db.accounts.bulkPut(data.accounts);
+      await db.balanceChecks.bulkPut(data.balanceChecks);
       await db.categories.bulkPut(data.categories);
       await db.rules.bulkPut(data.rules);
       await db.descriptionRules.bulkPut(data.descriptionRules);
@@ -332,6 +341,17 @@ export async function restoreBackup(data: BackupData, mode: RestoreMode): Promis
     }
     const acc = (id: string | null | undefined) => (id ? (accRemap.get(id) ?? (accById.has(id) ? id : null)) : null);
 
+    // Saldos conferidos: pelo id, na conta correspondente (os de contas que não existem ficam de fora).
+    const checkIds = new Set((await db.balanceChecks.toArray()).map((c) => c.id));
+    for (const c of data.balanceChecks) {
+      const accountId = acc(c.accountId);
+      if (checkIds.has(c.id) || !accountId) res.balanceChecks.ignored++;
+      else {
+        await db.balanceChecks.add({ ...c, accountId });
+        checkIds.add(c.id);
+        res.balanceChecks.added++;
+      }
+    }
     // Transações
     const existingIds = new Map((await db.transactions.toArray()).map((t) => [t.id, t]));
     // Duplicados por conta: o mesmo hash noutra conta é outra transação.

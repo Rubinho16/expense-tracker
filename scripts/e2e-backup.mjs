@@ -109,7 +109,7 @@ const zip = shared[1].files.find((f) => f.name.endsWith('.zip'));
 const zipBytes = Buffer.from(zip.b64, 'base64');
 const files = unzipSync(new Uint8Array(zipBytes));
 const manifest = JSON.parse(strFromU8(files['manifest.json']));
-ok(manifest.appName === 'expense-tracker' && manifest.schemaVersion === 5, 'manifest: appName e schemaVersion');
+ok(manifest.appName === 'expense-tracker' && manifest.schemaVersion === 6, 'manifest: appName e schemaVersion');
 ok(manifest.counts.transactions === 15 && manifest.counts.categories === 2 && manifest.counts.rules === 9, 'manifest: 15 transações, 2 categorias, 9 regras');
 ok(manifest.checksum === createHash('sha256').update(files['backup.json']).digest('hex'), 'checksum SHA-256 do backup.json confere');
 const zipPath = join(tmpdir(), 'e2e-backup.zip');

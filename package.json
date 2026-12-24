@@ -21,7 +21,8 @@
     "e2e:share": "node scripts/e2e-share.mjs",
     "e2e:pairs": "node scripts/e2e-pairs.mjs",
     "e2e:flow": "node scripts/e2e-flow.mjs",
-    "e2e:list": "node scripts/e2e-list.mjs"
+    "e2e:list": "node scripts/e2e-list.mjs",
+    "e2e:balance": "node scripts/e2e-balance.mjs"
   },
   "type": "module",
   "dependencies": {

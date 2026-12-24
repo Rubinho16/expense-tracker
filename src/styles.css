@@ -427,3 +427,36 @@ input[type='search'], input[type='date'] {
 }
 .clearable .suggest li + li button { border-top: 1px solid var(--border); }
 .clearable .suggest button:active { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+
+/* ---- Conferência de saldos ---- */
+.bal-status {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; padding: 6px 10px; width: 100%;
+  border: 0; border-radius: 8px; font: inherit; font-size: .8rem; text-align: left; color: inherit; cursor: pointer; background: none;
+}
+.bal-status.ok, .bal-status.never { padding-left: 0; color: var(--muted); }
+.bal-status.warn { justify-content: space-between; background: color-mix(in srgb, #eab308 22%, transparent); color: inherit; }
+.bal-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); display: inline-block; }
+.link-like { color: var(--primary); font-weight: 600; }
+.bal-now { padding: 10px 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--muted) 10%, transparent); }
+.bal-input { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.bal-h { font-size: 1rem; margin: 18px 0 8px; }
+.bal-history { margin-bottom: 8px; }
+.bal-item { padding: 8px 4px 8px 12px; border-bottom: 1px solid var(--border); }
+.bal-item:last-child { border-bottom: 0; }
+.bal-line { display: flex; align-items: center; gap: 8px; }
+.bal-st.st-ok { color: var(--success); }
+.bal-st.st-mismatch { color: #b45309; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .bal-st.st-mismatch { color: #fbbf24; } }
+.bal-cause { margin-top: 6px; }
+.bal-txs { list-style: none; margin: 0; padding: 0; }
+.bal-tx {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; border-top: 1px solid var(--border);
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.bal-tx .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bal-remind { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 14px; border-color: color-mix(in srgb, #eab308 60%, var(--border)); }
+.bal-remind-row { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
+.bal-remind-row .grow { flex: 1; min-width: 0; }
+.acc-row-bal { flex-wrap: wrap; }
+.acc-row-bal > .bal-status { flex: 1 1 100%; margin: 2px 0 4px 48px; width: auto; }
+.acc-row-bal > .bal-status.warn { margin-left: 0; }

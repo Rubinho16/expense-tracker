@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   Account,
+  BalanceCheck,
   Category,
   CategoryRule,
   DescriptionRule,
@@ -23,6 +24,7 @@ export class AppDB extends Dexie {
   drafts!: Table<ImportDraft, string>;
   descriptionRules!: Table<DescriptionRule, string>;
   accounts!: Table<Account, string>;
+  balanceChecks!: Table<BalanceCheck, string>;
 
   constructor(name = 'expense-tracker') {
     super(name);
@@ -62,6 +64,8 @@ export class AppDB extends Dexie {
       accounts: 'id, order',
       transactions: 'id, date, categoryId, type, importHash, importBatchId, source, accountId',
     });
+    // Versão 6: saldos conferidos pelo utilizador (conferência de saldos por conta).
+    this.version(6).stores({ balanceChecks: 'id, accountId, date' });
   }
 }
 
