@@ -1,3 +1,4 @@
+import { accountShort, deriveShortName } from '../domain/txList';
 import { useEffect, useState } from 'preact/hooks';
 import { t, tn } from '../i18n';
 import type { Account } from '../data/types';
@@ -33,6 +34,8 @@ export function AccountForm(props: { initial?: Account; withoutAccount: number; 
   const [incomingAs, setIncomingAs] = useState<Acc['incomingAs']>(init?.incomingAs ?? 'income');
   const [applyExisting, setApplyExisting] = useState(false);
   const [isInvestment, setIsInvestment] = useState(init?.isInvestment ?? false);
+  // Nome curto da lista de transações: ao editar, vem preenchido com o atual (ou o derivado do nome).
+  const [shortName, setShortName] = useState(init ? accountShort(init) : '');
   // Ao criar uma conta, oferece-se para pôr nela as transações que ainda não têm conta.
   const [adopt, setAdopt] = useState(true);
   const [error, setError] = useState('');
@@ -40,7 +43,9 @@ export function AccountForm(props: { initial?: Account; withoutAccount: number; 
   const save = async (e: Event) => {
     e.preventDefault();
     try {
-      const data = { name, icon, color, currency, share, incomingAs, isInvestment };
+      // Igual ao derivado do nome = guarda vazio (acompanha o nome se este mudar).
+      const short = shortName.trim() === deriveShortName(name) ? '' : shortName.trim();
+      const data = { name, icon, color, currency, share, incomingAs, isInvestment, shortName: short };
       const saved = init ? await updateAccount(init.id, data) : await createAccount(data);
       // Mudar a percentagem só altera as transações antigas se o utilizador pedir.
       if (init && applyExisting && share !== init.share) {
@@ -66,6 +71,11 @@ export function AccountForm(props: { initial?: Account; withoutAccount: number; 
         <label>
           {t('acc.name')}
           <input type="text" value={name} autoFocus maxLength={40} placeholder={t('acc.namePlaceholder')} onInput={(e) => setName(e.currentTarget.value)} />
+        </label>
+        <label>
+          {t('acc.shortName')}
+          <input type="text" value={shortName} maxLength={20} placeholder={deriveShortName(name) || undefined} onInput={(e) => setShortName(e.currentTarget.value)} />
+          <span class="muted small-text block">{t('acc.shortNameHint')}</span>
         </label>
         <EmojiPicker value={icon} color={color} auto={false} onPick={setIcon} />
         <div>

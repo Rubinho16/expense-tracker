@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, tn, getLanguage } from '../i18n';
-import { TX_TYPES, usesCategory, type Account, type Category, type ImportDraft, type Transaction, type TxType } from '../data/types';
+import { TX_TYPES, usesCategory, type Category, type ImportDraft, type Transaction, type TxType } from '../data/types';
 import {
   categoryUsageCounts, deleteDraft, deleteTransactions, getDraft, listRules, listTransactions, replaceRules, restoreTransactions,
   setTransactionsAccount, setTransactionsCategory, setTransactionsType,
@@ -10,17 +10,18 @@ import { todayIso, addDays, now } from '../domain/clock';
 import { backupReminder } from '../export/reminder';
 import { myAmount, myBase } from '../domain/share';
 import { findPairCandidates } from '../domain/pairs';
-import { categoryLabel, treeOrder, withDescendants } from '../domain/categories';
+import { categoryLabel, withDescendants } from '../domain/categories';
 import { formatDay, formatMoney } from '../domain/money';
+import { accountShort, buildItems, dayTotals, rowView, type ListItem, type ViewCtx } from '../domain/txList';
 import { bumpData, changeSettings, navigate, showToast, useApp } from './store';
 import { Sheet } from './Sheet';
 import { AccountList } from './AccountPicker';
 import { CategoryChips } from './CategoryChips';
 import { useDragSelect } from './useDragSelect';
+import { TxFilterSheet } from './TxFilterSheet';
+import { activeFilterCount, loadFilters, NONE, periodRange, saveFilters, type TxFilters } from './txFilters';
 
 const PAGE = 150;
-/** Valor do filtro de categoria para "sem categoria". */
-const NO_CATEGORY = '__none__';
 
 function dayLabel(iso: string): string {
   const today = todayIso();
@@ -39,19 +40,10 @@ function matches(tx: Transaction, label: string, q: string): boolean {
     .every((w) => hay.includes(w));
 }
 
-/** Etiqueta do tipo na lista. */
-function typeTag(tx: Transaction, accById?: Map<string, Account>): string {
-  const other = tx.counterAccountId ? accById?.get(tx.counterAccountId)?.name : undefined;
-  if (tx.type === 'income') return t('type.income');
-  if (tx.type === 'transfer') return `↔ ${t('type.transfer')}` + (other ? ` · ${t(tx.amount < 0 ? 'counter.to' : 'counter.from', { name: other })}` : '') + (tx.transferPairId ? ' 🔗' : '');
-  if (tx.type === 'investment') return `📈 ${t('type.investment')}` + (other ? ` · ${other}` : '');
-  return tx.amount > 0 ? t('tx.refund') : t('type.expense');
-}
-
-function Row(props: { tx: Transaction; cat?: Category; label: string; account?: Account; accById?: Map<string, Account>; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {
-  const { tx, cat, selecting, checked } = props;
-  const lang = getLanguage();
-  const title = tx.description || props.label || t('common.noCategory');
+function Row(props: { item: ListItem; ctx: ViewCtx; cat?: Category; selecting: boolean; checked: boolean; onToggle: () => void; wasGesture: () => boolean }) {
+  const { item, ctx, cat, selecting, checked } = props;
+  const { tx } = item;
+  const v = rowView(item, ctx);
   return (
     <li data-txid={tx.id}>
       <button
@@ -65,23 +57,20 @@ function Row(props: { tx: Transaction; cat?: Category; label: string; account?: 
         }}
       >
         {selecting && <span class={'check' + (checked ? ' on' : '')} aria-hidden="true">{checked ? '✓' : ''}</span>}
-        <span class="dot" style={{ background: cat?.color ?? '#94a3b8' }}>{cat?.icon ?? '•'}</span>
+        <span class={'dot' + (v.neutral ? ' neutral' : '')} style={v.neutral ? undefined : { background: cat?.color ?? '#94a3b8' }} aria-hidden="true">{v.icon}</span>
         <span class="tx-main">
-          <span class="tx-title">{title}</span>
-          {(tx.description || typeTag(tx, props.accById) || props.account) && (
-            <span class="muted small-text">
-              {tx.description ? props.label || (usesCategory(tx.type) ? t('common.noCategory') : '') : ''}
-              {typeTag(tx, props.accById) && <span class={`type-tag t-${tx.type}`}>{typeTag(tx, props.accById)}</span>}
-              {props.account && <span class="acc-tag" title={props.account.name}>{props.account.icon} {props.account.name}</span>}
-            </span>
-          )}
+          <span class="tx-title">{v.title}</span>
+          <span class="tx-sub">
+            <span class={v.subMissing ? 'nocat' : undefined}>{v.subMain}</span>
+            {v.subAcc && ` · ${v.subAcc}`}
+          </span>
         </span>
         <span class="tx-amount">
-          <span class={tx.amount > 0 ? 'pos' : ''}>{formatMoney(myAmount(tx), tx.currency, lang)}</span>
-          {tx.currency !== 'EUR' && (
+          <span class={'amt amt-' + v.tone}>{v.amount}</span>
+          {tx.currency !== 'EUR' && !item.merged && (
             <span class="muted small-text">
               {tx.fxPending && <span title={t('tx.fxPending')} aria-label={t('tx.fxPending')}>⏳ </span>}
-              {tx.fxRate > 0 ? `≈ ${formatMoney(myBase(tx), 'EUR', lang)}` : '—'}
+              {tx.fxRate > 0 ? `≈ ${formatMoney(myBase(tx), 'EUR', ctx.lang)}` : '—'}
             </span>
           )}
         </span>
@@ -93,10 +82,8 @@ function Row(props: { tx: Transaction; cat?: Category; label: string; account?: 
 export function TransactionsScreen() {
   const { categories, accounts, dataVersion, settings } = useApp();
   const [all, setAll] = useState<Transaction[] | null>(null);
-  const [query, setQuery] = useState('');
-  const [catFilter, setCatFilter] = useState('');
-  const [typeFilter, setTypeFilter] = useState<TxType | ''>('');
-  const [accFilter, setAccFilter] = useState('');
+  const [filters, setFilters] = useState<TxFilters>(loadFilters);
+  const [filterSheet, setFilterSheet] = useState(false);
   const [accountSheet, setAccountSheet] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [pending, setPending] = useState<ImportDraft | null>(null);
@@ -114,6 +101,13 @@ export function TransactionsScreen() {
   selectedRef.current = selected;
   const orderedRef = useRef<string[]>([]);
 
+  // Os filtros ficam guardados: sair do ecrã e voltar não os apaga.
+  useEffect(() => saveFilters(filters), [filters]);
+  const patchFilters = (patch: Partial<TxFilters>) => {
+    setFilters((f) => ({ ...f, ...patch }));
+    setLimit(PAGE);
+  };
+
   useEffect(() => {
     listTransactions().then(setAll);
     getDraft().then((d) => setPending(d ?? null));
@@ -121,46 +115,82 @@ export function TransactionsScreen() {
 
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const accById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
-  const activeAcc = accFilter === NO_CATEGORY || accById.has(accFilter) ? accFilter : '';
+  // Filtros que apontam para categorias/contas apagadas deixam de se aplicar.
+  const activeCats = useMemo(() => filters.cats.filter((c) => c === NONE || catById.has(c)), [filters.cats, catById]);
+  const activeAccs = useMemo(() => filters.accs.filter((a) => a === NONE || accById.has(a)), [filters.accs, accById]);
+  // Filtrar por uma categoria principal inclui as subcategorias.
+  const activeCatIds = useMemo(() => new Set(activeCats.flatMap((c) => (c === NONE ? [] : withDescendants(categories, c)))), [categories, activeCats]);
+  const range = useMemo(() => periodRange(filters, todayIso()), [filters.period, filters.from, filters.to]);
+  const query = filters.query.trim();
 
   // Transações em stand-by: importadas sem categoria (as transferências não precisam de categoria).
   const uncatCount = useMemo(() => (all ?? []).filter((tx) => !tx.categoryId && usesCategory(tx.type)).length, [all]);
   const showUncat = onlyUncat && uncatCount > 0;
-  // Se a categoria filtrada foi apagada entretanto, o filtro deixa de se aplicar.
-  const activeCat = catFilter === NO_CATEGORY || catById.has(catFilter) ? catFilter : '';
-  // Filtrar por uma categoria principal inclui as subcategorias.
-  const activeIds = useMemo(() => new Set(activeCat && activeCat !== NO_CATEGORY ? withDescendants(categories, activeCat) : []), [categories, activeCat]);
 
   const filtered = useMemo(
     () =>
       (all ?? []).filter(
         (tx) =>
           (!showUncat || (!tx.categoryId && usesCategory(tx.type))) &&
-          (!typeFilter || tx.type === typeFilter) &&
-          (!activeAcc || (activeAcc === NO_CATEGORY ? !tx.accountId : tx.accountId === activeAcc)) &&
-          (!activeCat || (activeCat === NO_CATEGORY ? !tx.categoryId : activeIds.has(tx.categoryId ?? ''))) &&
-          (!query.trim() || matches(tx, `${categoryLabel(catById, tx.categoryId)} ${tx.accountId ? (accById.get(tx.accountId)?.name ?? '') : ''}`, query)),
+          (!filters.types.length || filters.types.includes(tx.type)) &&
+          (!activeAccs.length || activeAccs.includes(tx.accountId ?? NONE)) &&
+          (!activeCats.length || (tx.categoryId ? activeCatIds.has(tx.categoryId) : activeCats.includes(NONE))) &&
+          (!range || ((!range.from || tx.date >= range.from) && (!range.to || tx.date <= range.to))) &&
+          (!query || matches(tx, `${categoryLabel(catById, tx.categoryId)} ${tx.accountId ? (accById.get(tx.accountId)?.name ?? '') : ''}`, query)),
       ),
-    [all, query, catById, showUncat, activeCat, activeIds, typeFilter, activeAcc],
+    [all, query, catById, accById, showUncat, activeCats, activeCatIds, filters.types, activeAccs, range],
   );
   const reminder = useMemo(() => backupReminder(settings, all ?? [], now()), [settings, all]);
-  const pairCount = useMemo(() => (accounts.length > 1 && all ? findPairCandidates(all, accounts).length : 0), [all, accounts]);
-  const shown = filtered.slice(0, limit);
-  orderedRef.current = shown.map((tx) => tx.id);
-  const filtering = showUncat || !!activeCat || !!typeFilter || !!activeAcc || !!query.trim();
+  const pairCount = useMemo(() => (accounts.length > 1 && all ? findPairCandidates(all, accounts).length : 0), [accounts, all]);
+  // Transferências ligadas com as duas pontas à vista passam a uma só linha.
+  const items = useMemo(() => buildItems(filtered, all ?? []), [filtered, all]);
+  const dayTotal = useMemo(() => dayTotals(filtered), [filtered]);
+  const shown = items.slice(0, limit);
+  orderedRef.current = shown.map((i) => i.tx.id);
+  const filterCount = activeFilterCount({ ...filters, cats: activeCats, accs: activeAccs });
+  const filtering = showUncat || filterCount > 0 || !!query;
+  const ctx = useMemo<ViewCtx>(() => ({ accById, catById, lang: getLanguage(), hideAccount: accounts.length === 0 || activeAccs.length === 1 }), [accById, catById, accounts.length, activeAccs.length, settings]);
 
+  // Uma linha junta duas transações: selecionar a linha seleciona as duas pontas.
+  const pairedWith = useMemo(() => new Map(items.filter((i) => i.merged && i.partner).map((i) => [i.tx.id, i.partner!.id])), [items]);
   // Só conta como selecionado o que está à vista nos filtros atuais (nunca se apaga o que está escondido).
-  const selIds = useMemo(() => filtered.filter((tx) => selected.has(tx.id)).map((tx) => tx.id), [filtered, selected]);
+  const selIds = useMemo(() => {
+    const ids = new Set(filtered.filter((tx) => selected.has(tx.id)).map((tx) => tx.id));
+    for (const [primary, other] of pairedWith) if (selected.has(primary)) ids.add(other);
+    return [...ids];
+  }, [filtered, selected, pairedWith]);
+  const selRows = useMemo(() => items.filter((i) => selected.has(i.tx.id)).length, [items, selected]);
 
   const groups = useMemo(() => {
-    const m = new Map<string, Transaction[]>();
-    for (const tx of shown) {
-      const list = m.get(tx.date);
-      if (list) list.push(tx);
-      else m.set(tx.date, [tx]);
+    const m = new Map<string, ListItem[]>();
+    for (const it of shown) {
+      const list = m.get(it.tx.date);
+      if (list) list.push(it);
+      else m.set(it.tx.date, [it]);
     }
     return [...m.entries()];
   }, [shown]);
+
+  const chips: { key: string; label: string; remove: () => void }[] = [
+    ...activeCats.map((c) => ({
+      key: 'c' + c,
+      label: c === NONE ? t('common.noCategory') : `${catById.get(c)!.icon} ${catById.get(c)!.name}`,
+      remove: () => patchFilters({ cats: filters.cats.filter((x) => x !== c) }),
+    })),
+    ...filters.types.map((ty) => ({ key: 't' + ty, label: t(`type.${ty}` as const), remove: () => patchFilters({ types: filters.types.filter((x) => x !== ty) }) })),
+    ...activeAccs.map((a) => ({
+      key: 'a' + a,
+      label: a === NONE ? t('acc.none') : accountShort(accById.get(a)!),
+      remove: () => patchFilters({ accs: filters.accs.filter((x) => x !== a) }),
+    })),
+    ...(range
+      ? [{
+          key: 'p',
+          label: filters.period === 'custom' ? `${filters.from || '…'} – ${filters.to || '…'}` : t(`tx.period.${filters.period}` as const),
+          remove: () => patchFilters({ period: 'all', from: '', to: '' }),
+        }]
+      : []),
+  ];
 
   const drag = useDragSelect({
     container: listRef,
@@ -255,7 +285,7 @@ export function TransactionsScreen() {
   return (
     <main class={'screen' + (selecting ? ' selecting' : '')}>
       <header class="screen-head">
-        <h1>{selecting ? t('tx.selectedCount', { n: selIds.length }) : t('tx.title')}</h1>
+        <h1>{selecting ? t('tx.selectedCount', { n: selRows }) : t('tx.title')}</h1>
         {selecting ? (
           <button class="btn small" onClick={exitSelecting}>{t('common.cancel')}</button>
         ) : (
@@ -323,66 +353,37 @@ export function TransactionsScreen() {
       )}
 
       {all && all.length > 0 && (
-        <div class="filters">
-          <input
-            type="search"
-            class="search"
-            placeholder={t('tx.search')}
-            aria-label={t('tx.search')}
-            value={query}
-            onInput={(e) => {
-              setQuery(e.currentTarget.value);
-              setLimit(PAGE);
-            }}
-          />
-          <select
-            class="cat-filter"
-            aria-label={t('tx.filterCategory')}
-            value={activeCat}
-            onChange={(e) => {
-              setCatFilter(e.currentTarget.value);
-              setLimit(PAGE);
-            }}
-          >
-            <option value="">{t('tx.allCategories')}</option>
-            <option value={NO_CATEGORY}>{t('common.noCategory')}</option>
-            {treeOrder(categories).map((c) => (
-              <option key={c.id} value={c.id}>{c.parentId ? '\u00a0\u00a0\u00a0↳ ' : ''}{c.icon} {c.name}</option>
-            ))}
-          </select>
-          <select
-            class="type-filter"
-            aria-label={t('tx.filterType')}
-            value={typeFilter}
-            onChange={(e) => {
-              setTypeFilter(e.currentTarget.value as TxType | '');
-              setLimit(PAGE);
-            }}
-          >
-            <option value="">{t('tx.allTypes')}</option>
-            <option value="expense">{t('type.expense')}</option>
-            <option value="income">{t('type.income')}</option>
-            <option value="investment">{t('type.investment')}</option>
-            <option value="transfer">{t('type.transfer')}</option>
-          </select>
-          {accounts.length > 0 && (
-            <select
-              class="acc-filter"
-              aria-label={t('acc.filter')}
-              value={activeAcc}
-              onChange={(e) => {
-                setAccFilter(e.currentTarget.value);
-                setLimit(PAGE);
-              }}
-            >
-              <option value="">{t('acc.all')}</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.icon} {a.name}</option>
+        <>
+          <div class="filters">
+            <input
+              type="search"
+              class="search"
+              placeholder={t('tx.search')}
+              aria-label={t('tx.search')}
+              value={filters.query}
+              onInput={(e) => patchFilters({ query: e.currentTarget.value })}
+            />
+            <button class="icon-btn filter-btn" aria-label={t('tx.filters')} title={t('tx.filters')} onClick={() => setFilterSheet(true)}>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0" />
+                <circle cx="16" cy="6" r="2" />
+                <circle cx="8" cy="12" r="2" />
+                <circle cx="18" cy="18" r="2" />
+              </svg>
+              {filterCount > 0 && <span class="filter-badge">{filterCount}</span>}
+            </button>
+          </div>
+          {chips.length > 0 && (
+            <div class="fbar" role="group" aria-label={t('tx.filters')}>
+              {chips.map((c) => (
+                <span key={c.key} class="fchip small on">
+                  <span>{c.label}</span>
+                  <button type="button" aria-label={t('tx.removeFilter', { name: c.label })} onClick={c.remove}>✕</button>
+                </span>
               ))}
-              <option value={NO_CATEGORY}>{t('acc.none')}</option>
-            </select>
+            </div>
           )}
-        </div>
+        </>
       )}
       {all && filtering && filtered.length > 0 && <p class="muted small-text results">{t('tx.results', { n: filtered.length, total: all.length })}</p>}
 
@@ -397,40 +398,45 @@ export function TransactionsScreen() {
       {all && all.length > 0 && filtered.length === 0 && <p class="muted">{t('tx.noResults')}</p>}
 
       <div ref={listRef}>
-      {groups.map(([day, txs]) => (
-        <section key={day} class="day">
-          <h2 class="day-title">{dayLabel(day)}</h2>
-          <ul class="list">
-            {txs.map((tx) => (
-              <Row
-                key={tx.id}
-                tx={tx}
-                cat={tx.categoryId ? catById.get(tx.categoryId) : undefined}
-                label={categoryLabel(catById, tx.categoryId)}
-                account={tx.accountId ? accById.get(tx.accountId) : undefined}
-                accById={accById}
-                selecting={selecting}
-                checked={selected.has(tx.id)}
-                onToggle={() => toggle(tx.id)}
-                wasGesture={drag.wasGesture}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
-
+      {groups.map(([day, rows]) => {
+        const total = dayTotal.get(day);
+        return (
+          <section key={day} class="day">
+            <h2 class="day-title">
+              <span>{dayLabel(day)}</span>
+              {total !== undefined && <span class="day-total">{(total > 0 ? '+' : '') + formatMoney(total, 'EUR', ctx.lang)}</span>}
+            </h2>
+            <ul class="list txl">
+              {rows.map((item) => (
+                <Row
+                  key={item.tx.id}
+                  item={item}
+                  ctx={ctx}
+                  cat={item.tx.categoryId ? catById.get(item.tx.categoryId) : undefined}
+                  selecting={selecting}
+                  checked={selected.has(item.tx.id)}
+                  onToggle={() => toggle(item.tx.id)}
+                  wasGesture={drag.wasGesture}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
       </div>
 
-      {filtered.length > limit && (
+      {items.length > limit && (
         <button class="btn" onClick={() => setLimit(limit + PAGE)}>{t('tx.more')}</button>
       )}
+      {/* Espaço para o botão + não tapar a última transação */}
+      <div class="list-end" aria-hidden="true" />
 
       {!selecting && <button class="fab" aria-label={t('tx.add')} onClick={() => navigate('/new')}>+</button>}
 
       {selecting && (
         <div class="selbar" role="toolbar">
-          <button class="btn small" disabled={filtered.length === 0} onClick={() => setSelected(new Set(filtered.map((tx) => tx.id)))}>
-            {t('tx.selectAll', { n: filtered.length })}
+          <button class="btn small" disabled={items.length === 0} onClick={() => setSelected(new Set(items.map((i) => i.tx.id)))}>
+            {t('tx.selectAll', { n: items.length })}
           </button>
           <button class="btn small" disabled={selIds.length === 0} onClick={() => setSelected(new Set())}>{t('tx.clearSelection')}</button>
           <button class="btn small" disabled={selIds.length === 0} onClick={openCategorySheet}>🏷️ {t('tx.changeCategory')}</button>
@@ -456,6 +462,20 @@ export function TransactionsScreen() {
             <button class="btn" onClick={() => navigate('/pairs')}>🔗 {t('pairs.title')}</button>
           </div>
         </Sheet>
+      )}
+
+      {filterSheet && (
+        <TxFilterSheet
+          filters={filters}
+          onChange={(f) => {
+            setFilters(f);
+            setLimit(PAGE);
+          }}
+          categories={categories}
+          accounts={accounts}
+          resultCount={filtered.length}
+          onClose={() => setFilterSheet(false)}
+        />
       )}
 
       {accountSheet && (

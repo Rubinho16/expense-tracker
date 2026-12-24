@@ -71,6 +71,8 @@ export interface Account {
   share: number;
   /** O que é o dinheiro que entra: receita, transferência de outra conta, ou perguntar na importação. Fase C. */
   incomingAs: 'income' | 'transfer' | 'ask';
+  /** Nome curto para a lista de transações (ex.: "Casal"). Ausente = derivado do nome. */
+  shortName?: string;
   /** Conta de corretora (destino dos investimentos). Fase D. */
   isInvestment: boolean;
   order: number;

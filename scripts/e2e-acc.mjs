@@ -1,6 +1,6 @@
 // E2E: contas (Fase B). Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
-import { afterUpload, answerDups, closeEditor } from './e2e-helpers.mjs';
+import { afterUpload, answerDups, closeEditor, setFilter } from './e2e-helpers.mjs';
 import { fileURLToPath } from 'node:url';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
@@ -73,22 +73,21 @@ await page.waitForSelector('.tx-row');
 ok(!(await page.isVisible('.acc-intro')), 'com contas, o convite já não aparece');
 
 // 4. Filtro por conta e mudança de conta em lote
-const accVal = async (name) => page.locator(`.acc-filter option:has-text("${name}")`).getAttribute('value');
-await page.selectOption('.acc-filter', await accVal('Partilhada'));
+await setFilter(page, 'accs', 'Partilhada');
 ok((await page.locator('.tx-row').count()) === 1, 'filtro Partilhada: 1');
-await page.selectOption('.acc-filter', '');
+await setFilter(page, 'accs');
 await page.click('button[aria-label="Selecionar várias"]');
 await page.click('.selbar button:has-text("Selecionar todas (2)")');
 await page.click('.selbar button:has-text("Conta")');
 await page.click('.sheet .row-btn:has-text("Partilhada")');
 await page.waitForSelector('.toast:has-text("Conta alterada em 1 transação")');
 ok(true, 'em lote: só a que mudou conta como alterada');
-await page.selectOption('.acc-filter', await accVal('Partilhada'));
+await setFilter(page, 'accs', 'Partilhada');
 ok((await page.locator('.tx-row').count()) === 2, 'agora as 2 estão na Partilhada');
 await page.click('.toast button:has-text("Desfazer")');
 await page.waitForFunction(() => document.querySelectorAll('.tx-row').length === 1, null, { timeout: 5000 }).catch(() => {});
 ok((await page.locator('.tx-row').count()) === 1, 'Desfazer repõe a conta');
-await page.selectOption('.acc-filter', '');
+await setFilter(page, 'accs');
 
 // 5. Importar: perguntar a conta; duplicados por conta; aviso de conta errada
 const importTo = async (accName) => {
@@ -115,9 +114,9 @@ await page.click('.sheet button:has-text("Concluir")');
 await page.waitForSelector('.sheet:has-text("Importação concluída")');
 await page.click('.sheet button:has-text("Concluir")');
 await page.waitForSelector('.tx-row');
-await page.selectOption('.acc-filter', await accVal('Dia a dia'));
+await setFilter(page, 'accs', 'Dia a dia');
 ok((await page.locator('.tx-row').count()) === 16, 'as 15 importadas ficaram em "Dia a dia" (+1 manual)');
-await page.selectOption('.acc-filter', '');
+await setFilter(page, 'accs');
 
 await goto('/import');
 await page.setInputFiles('input[type=file]', FIXTURE);

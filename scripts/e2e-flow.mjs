@@ -89,7 +89,7 @@ await page.click('.sheet button:has-text("Concluir")');
 
 // 5. Lista: as despesas têm etiqueta "Despesa"
 await page.waitForSelector('.tx-row:has-text("Livraria")');
-ok((await page.locator('.tx-row:has-text("Livraria") .type-tag.t-expense').innerText()).includes('Despesa'), 'a despesa mostra a etiqueta "Despesa"');
+ok((await page.locator('.tx-row:has-text("Livraria")').count()) === 1 && !(await page.isVisible('.type-tag')), 'a despesa já não tem etiqueta de tipo');
 ok((await page.locator('.tx-row').count()) === 4, '4 transações na lista (a duplicada ficou de fora)');
 await page.screenshot({ path: join(tmpdir(), 'e2e-flow-list.png') });
 
@@ -110,6 +110,7 @@ await page.waitForSelector('.counters');
 const c2 = (await page.innerText('.counters')).replace(/\s+/g, ' ');
 ok(c2.includes('4 duplicadas'), 'o mesmo ficheiro outra vez: as 4 importadas são duplicados automáticos: ' + c2);
 // a linha que foi marcada como duplicada volta a ser perguntada, agora contra a transação registada
+await page.waitForFunction(() => document.querySelector('.dup-ask')?.textContent?.includes('Igual a "Cafe Central"'), null, { timeout: 5000 }).catch(() => {});
 const d2 = (await page.innerText('.dup-ask')).replace(/\s+/g, ' ');
 ok(d2.includes('1 transação parece duplicada') && d2.includes('Igual a "Cafe Central", já registada'), 'a outra linha de 2/11 é perguntada: ' + d2);
 ok((await page.locator('.dup-row select').inputValue()) === 'yes', 'igual a uma já registada: sugere "É duplicada"');

@@ -1,5 +1,6 @@
 // E2E: ver e mudar o tipo das transações; etiqueta e filtro na lista.
 import { chromium } from 'playwright-core';
+import { setFilter } from './e2e-helpers.mjs';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
 const CHROME = process.env.CHROME ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
@@ -42,8 +43,8 @@ ok(true, 'transferência guardada sem categoria (não é obrigatória)');
 
 // 2. A lista mostra o tipo
 const row = async (d) => (await page.locator(`.tx-row:has-text("${d}")`).innerText()).replace(/\s+/g, ' ');
-ok((await row('Compras')).includes('Despesa') && (await row('Compras')).includes('-12,50'), 'despesa: etiqueta "Despesa", montante negativo');
-ok((await row('Salário')).includes('Receita') && (await row('Salário')).includes('1500,00'), 'receita: etiqueta "Receita", montante positivo');
+ok(!(await row('Compras')).includes('Despesa') && (await row('Compras')).includes('-12,50'), 'despesa: sem etiqueta, montante negativo');
+ok(!(await row('Salário')).includes('Receita') && (await row('Salário')).includes('+1500,00') && (await page.locator('.tx-row:has-text("Salário") .amt-pos').count()) === 1, 'receita: sem etiqueta, +1500,00 a verde');
 ok((await row('Para a poupança')).includes('Transferência') && (await row('Para a poupança')).includes('-300,00'), 'transferência: etiqueta e montante (saída)');
 ok((await row('ETF mensal')).includes('Investimento') && (await row('ETF mensal')).includes('-250,00'), 'investimento: etiqueta 📈 Investimento e montante (saída)');
 
@@ -58,32 +59,32 @@ await page.waitForFunction(() => document.querySelector('.tx-row')?.closest('mai
 ok(!(await row('Salário')).includes('Receita'), 'mudar para Despesa: a etiqueta sai e o montante passa a negativo');
 
 // 4. Filtro por tipo
-await page.selectOption('.type-filter', 'transfer');
+await setFilter(page, 'types', 'Transferência');
 ok((await page.locator('.tx-row').count()) === 1, 'filtro Transferência: 1');
-await page.selectOption('.type-filter', 'expense');
+await setFilter(page, 'types', 'Despesa');
 ok((await page.locator('.tx-row').count()) === 2, 'filtro Despesa: 2');
 ok((await page.innerText('.results')).includes('2 de 4'), 'contador "2 de 4"');
-await page.selectOption('.type-filter', 'investment');
+await setFilter(page, 'types', 'Investimento');
 ok((await page.locator('.tx-row').count()) === 1, 'filtro Investimento: 1');
-await page.selectOption('.type-filter', '');
+await setFilter(page, 'types');
 await page.fill('input.search', 'transferência');
 ok((await page.locator('.tx-row').count()) === 1, 'a pesquisa também encontra pelo tipo');
 
 // 5. Mudar o tipo de várias de uma vez
 await page.fill('input.search', '');
-await page.selectOption('.type-filter', 'expense');
+await setFilter(page, 'types', 'Despesa');
 await page.click('button[aria-label="Selecionar várias"]');
 await page.click('.selbar button:has-text("Selecionar todas (2)")');
 await page.click('.selbar button:has-text("Tipo")');
 await page.click('.sheet button:has-text("Investimento")');
 await page.waitForSelector('.toast:has-text("Tipo alterado em 2 transações")');
-await page.selectOption('.type-filter', 'investment');
+await setFilter(page, 'types', 'Investimento');
 await page.waitForFunction(() => document.querySelectorAll('.tx-row').length === 3, null, { timeout: 5000 }).catch(() => {});
 ok((await page.locator('.tx-row').count()) === 3, 'em lote: as 2 despesas passaram a Investimento (3 no filtro)');
 const compras = (await page.locator('.tx-row:has-text("Compras")').innerText()).replace(/\s+/g, ' ');
 ok(compras.includes('-12,50') && compras.includes('Investimento') && !compras.includes('Supermercado'), 'mantém a saída (-12,50) e fica sem categoria: ' + compras);
 await page.click('.toast button:has-text("Desfazer")');
-await page.selectOption('.type-filter', 'expense');
+await setFilter(page, 'types', 'Despesa');
 await page.waitForFunction(() => document.querySelectorAll('.tx-row').length === 2, null, { timeout: 5000 }).catch(() => {});
 ok((await page.locator('.tx-row').count()) === 2 && (await page.locator('.tx-row:has-text("Compras")').innerText()).includes('Supermercado'), 'Desfazer repõe o tipo e a categoria');
 

@@ -1,5 +1,6 @@
 // E2E: subcategorias, emojis nas categorias e botão ✕ da descrição. Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
+import { setFilter } from './e2e-helpers.mjs';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
 const CHROME = process.env.CHROME ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
@@ -95,12 +96,11 @@ await page.waitForFunction(() => document.querySelectorAll('.tx-row').length ===
 ok(true, 'despesa em "Casa" com 3 toques mesmo com subcategorias');
 
 // 8. Filtro por Casa inclui a subcategoria; filtro por Renda só a subcategoria
-await page.selectOption('.cat-filter', { label: '🏠 Casa' });
+await setFilter(page, 'cats', 'Casa');
 ok((await page.locator('.tx-row').count()) === 2, 'filtro "Casa" inclui Casa › Renda (2)');
-const rendaOpt = await page.locator('.cat-filter option:has-text("Renda")').getAttribute('value');
-await page.selectOption('.cat-filter', rendaOpt);
+await setFilter(page, 'cats', 'Renda');
 ok((await page.locator('.tx-row').count()) === 1, 'filtro "Renda" só a subcategoria (1)');
-await page.selectOption('.cat-filter', '');
+await setFilter(page, 'cats');
 await page.fill('input.search', 'renda');
 ok((await page.locator('.tx-row').count()) === 1, 'pesquisa encontra pelo nome da subcategoria');
 await page.fill('input.search', '');

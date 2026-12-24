@@ -27,3 +27,14 @@ export async function closeEditor(page) {
     await page.click('.sheet .sheet-head button[aria-label="Fechar"]');
   }
 }
+
+/** Filtros da lista: abre a folha, limpa o grupo (cats | types | accs | period), escolhe os rótulos e fecha. */
+export async function setFilter(page, group, ...labels) {
+  await page.click('.filter-btn');
+  await page.waitForSelector('.fsheet');
+  const on = page.locator(`.fsheet [data-fgroup="${group}"] .fchip.on`);
+  while ((await on.count()) > 0) await on.first().click();
+  for (const l of labels) await page.locator(`.fsheet [data-fgroup="${group}"] .fchip`, { hasText: l }).first().click();
+  await page.click('.fsheet .btn.primary');
+  await page.waitForFunction(() => !document.querySelector('.fsheet'));
+}

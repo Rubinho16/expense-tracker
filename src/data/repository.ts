@@ -374,6 +374,7 @@ export async function createAccount(input: AccountInput): Promise<Account> {
       share: input.share ?? 1,
       incomingAs: input.incomingAs ?? 'income',
       isInvestment: input.isInvestment ?? false,
+      ...(input.shortName?.trim() ? { shortName: input.shortName.trim() } : {}),
       order: all.reduce((m, a) => Math.max(m, a.order), -1) + 1,
       createdAt: ts,
       updatedAt: ts,

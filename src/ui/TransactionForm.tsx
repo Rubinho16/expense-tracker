@@ -21,6 +21,7 @@ import { bumpData, changeSettings, navigate, showToast, useApp } from './store';
 import { AccountPicker } from './AccountPicker';
 import { ShareInput } from './ShareInput';
 import { formatMoney as fmt } from '../domain/money';
+import { accountShort } from '../domain/txList';
 import { CategoryChips } from './CategoryChips';
 import { CurrencyPicker } from './CurrencyPicker';
 import { MicButton } from './MicButton';
@@ -251,7 +252,12 @@ export function TransactionForm(props: { editId?: string }) {
             />
             {partner && (
               <p class="muted small-text pair-info">
-                🔗 {t('counter.linked', { desc: partner.description || '—', date: partner.date })}{' '}
+                🔗 {(() => {
+                  // As duas pontas: saída → entrada, cada uma com a sua conta e montante.
+                  const [out, inn] = orig && orig.amount < 0 ? [orig, partner] : orig && partner.amount < 0 ? [partner, orig] : [orig!, partner];
+                  const acc = (x: Transaction) => { const a = accounts.find((y) => y.id === x.accountId); return a ? accountShort(a) : t('acc.none'); };
+                  return t('form.pairLegs', { from: acc(out), a: fmt(out.amount, out.currency, getLanguage()), to: acc(inn), b: fmt(inn.amount, inn.currency, getLanguage()), date: out.date });
+                })()}{' '}
                 <button
                   type="button"
                   class="link-btn"
@@ -300,6 +306,7 @@ export function TransactionForm(props: { editId?: string }) {
             <ClearableInput value={description} maxLength={200} ariaLabel={t('form.description')} onValue={setDescription} />
             <MicButton onText={(txt) => setDescription((d) => (d ? `${d} ${txt}` : txt))} />
           </div>
+          {orig?.originalDescription && <p class="muted small-text">{t('form.fileDescription', { text: orig.originalDescription })}</p>}
         </div>
 
         {errors.length > 0 && (

@@ -182,7 +182,9 @@ await C.page.click('.sheet button:has-text("Concluir")');
 await goto(C.page, '/');
 await C.page.waitForSelector('.tx-row');
 ok((await C.page.locator('.tx-row').count()) === 15, 'dispositivo C: 15 transações (100% das do backup)');
-const cats = await C.page.locator('.cat-filter option').allInnerTexts();
+await C.page.click('.filter-btn');
+const cats = await C.page.locator('.fsheet [data-fgroup="cats"] .fchip').allInnerTexts();
+await C.page.click('.fsheet .btn.primary');
 ok(cats.some((c) => c.includes('Casa')) && cats.some((c) => c.includes('Lazer')), 'categorias restauradas');
 
 // restaurar o mesmo backup outra vez em "juntar": nada se duplica

@@ -1,6 +1,6 @@
 // E2E da seleção múltipla, filtros e apagar em lote. Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
-import { afterUpload, answerDups, closeEditor } from './e2e-helpers.mjs';
+import { afterUpload, answerDups, closeEditor, setFilter } from './e2e-helpers.mjs';
 import { fileURLToPath } from 'node:url';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
@@ -53,14 +53,14 @@ await page.click('.acc-intro button:has-text("Agora não")');
 await page.waitForFunction(() => !document.querySelector('.acc-intro'));
 
 // Filtro por categoria
-await page.selectOption('.cat-filter', { label: '🛒 Supermercado' });
+await setFilter(page, 'cats', 'Supermercado');
 ok((await rows()) === 4, 'filtro por categoria Supermercado: 4 transações');
 ok((await page.innerText('.results')).includes('4 de 15'), 'contador "4 de 15 transações"');
 
 // Filtro por descrição (combinado com a categoria)
 await page.fill('input.search', 'lidl');
 ok((await page.isVisible('text=Nenhuma transação encontrada')), 'categoria + descrição "lidl" = nenhuma');
-await page.selectOption('.cat-filter', '');
+await setFilter(page, 'cats');
 ok((await rows()) === 1, 'descrição "lidl" sozinha: 1 transação');
 await page.fill('input.search', '');
 ok((await rows()) === 15, 'limpar filtros volta às 15');
@@ -74,21 +74,21 @@ ok(await page.isVisible('.tx-row.sel'), 'linha marcada como selecionada');
 
 // Selecionar todas (de um filtro) e apagar
 await page.click('.selbar button:has-text("Limpar")');
-await page.selectOption('.cat-filter', { label: '🛒 Supermercado' });
+await setFilter(page, 'cats', 'Supermercado');
 await page.click('.selbar button:has-text("Selecionar todas (4)")');
 ok((await selbar()).includes('4 selecionadas'), 'selecionar todas do filtro: 4 selecionadas');
-await page.selectOption('.cat-filter', '');
+await setFilter(page, 'cats');
 ok((await selbar()).includes('4 selecionadas'), 'a seleção mantém-se ao mudar o filtro');
-await page.selectOption('.cat-filter', { label: '🏠 Casa' });
+await setFilter(page, 'cats', 'Casa');
 ok((await selbar()).includes('0 selecionadas'), 'o que está escondido pelos filtros não conta como selecionado');
-await page.selectOption('.cat-filter', { label: '🛒 Supermercado' });
+await setFilter(page, 'cats', 'Supermercado');
 await page.click('.selbar button:has-text("Apagar (4)")');
 await page.waitForSelector('.sheet:has-text("Apagar 4 transações?")');
 await page.click('.sheet .btn.danger');
 await page.waitForSelector('.toast:has-text("4 transações apagadas")');
 ok(true, 'apagadas 4 transações com toast');
 ok(!(await page.isVisible('.selbar')), 'sai do modo de seleção depois de apagar');
-await page.selectOption('.cat-filter', '');
+await setFilter(page, 'cats');
 ok((await rows()) === 11, 'restam 11 transações');
 
 // Desfazer
@@ -159,11 +159,11 @@ await closeEditor(page);
 await page.waitForSelector('.toast:has-text("Categoria alterada em 4 transações")');
 ok(!(await page.isVisible('.selbar')), 'categoria alterada em 4 transações');
 await page.fill('input.search', '');
-await page.selectOption('.cat-filter', { label: '🏠 Casa' });
+await setFilter(page, 'cats', 'Casa');
 ok((await rows()) === 4, 'as 4 passaram para Casa');
 await page.click('.toast button:has-text("Desfazer")');
 await page.waitForFunction(() => document.querySelectorAll('.tx-row').length === 0);
-await page.selectOption('.cat-filter', { label: '🛒 Supermercado' });
+await setFilter(page, 'cats', 'Supermercado');
 ok((await rows()) === 4, 'Desfazer devolveu as 4 a Supermercado');
 await page.evaluate(() => (location.hash = '/rules'));
 await page.waitForSelector('h1:has-text("Regras aprendidas")');

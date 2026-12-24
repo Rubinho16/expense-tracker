@@ -7,6 +7,7 @@
   --primary: #0f766e;
   --primary-text: #ffffff;
   --danger: #dc2626;
+  --success: #15803d;
   --radius: 12px;
   --tabbar-h: 56px;
   color-scheme: light dark;
@@ -21,6 +22,7 @@
     --primary: #2dd4bf;
     --primary-text: #062a26;
     --danger: #f87171;
+    --success: #4ade80;
   }
 }
 * { box-sizing: border-box; }
@@ -150,7 +152,8 @@ input[type='search'], input[type='date'] {
 .row-btn.selected { color: var(--primary); }
 
 .day { margin-bottom: 16px; }
-.day-title { font-size: .85rem; color: var(--muted); font-weight: 600; margin: 0 0 6px 4px; }
+.day-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: .85rem; color: var(--muted); font-weight: 600; margin: 0 4px 2px; }
+.day-total { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tx-row {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px;
   background: none; border: 0; border-bottom: 1px solid var(--border); font: inherit; color: inherit; text-align: left; cursor: pointer;
@@ -159,7 +162,7 @@ input[type='search'], input[type='date'] {
 .tx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tx-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tx-amount { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pos { color: #16a34a; }
+.pos { color: var(--success); }
 
 .fab {
   position: fixed; right: max(16px, env(safe-area-inset-right));
@@ -242,9 +245,8 @@ input[type='search'], input[type='date'] {
 .uncat-btn.on { background: var(--danger); color: #fff; }
 
 /* ---- Selecao multipla e filtros na lista ---- */
-.filters { display: flex; gap: 8px; margin-bottom: 8px; }
-.filters .search { flex: 1; min-width: 0; margin-bottom: 0; }
-.filters .cat-filter { flex: 0 0 42%; min-width: 0; margin-top: 0; }
+.filters { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.filters .search { flex: 1 1 auto; min-width: 0; margin-bottom: 0; }
 .results { margin: 0 0 10px 4px; }
 .selbar {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: sticky; top: 0; z-index: 7;
@@ -346,14 +348,6 @@ input[type='search'], input[type='date'] {
 .batch-row { gap: 8px; padding: 10px 12px; }
 
 /* ---- Tipo na lista e no formulario ---- */
-.filters { flex-wrap: wrap; }
-.filters .search { flex: 1 1 100%; }
-.filters .cat-filter, .filters .type-filter { flex: 1 1 0; min-width: 0; margin-top: 0; }
-.type-tag { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; font-size: .75rem; line-height: 1.6; background: color-mix(in srgb, var(--muted) 16%, transparent); }
-.type-tag.t-income { background: color-mix(in srgb, #16a34a 18%, transparent); color: #15803d; }
-.type-tag.t-transfer { background: color-mix(in srgb, #3b82f6 16%, transparent); color: #1d4ed8; }
-.type-tag.t-expense { background: color-mix(in srgb, #ef4444 14%, transparent); color: #b91c1c; }
-@media (prefers-color-scheme: dark) { .type-tag.t-income { color: #4ade80; } .type-tag.t-transfer { color: #93c5fd; } .type-tag.t-expense { color: #fca5a5; } }
 .type-seg .btn { flex: 1; }
 
 .type-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -361,10 +355,8 @@ input[type='search'], input[type='date'] {
 /* ---- Contas ---- */
 .acc-row { margin-top: 8px; display: flex; }
 .acc-btn { min-height: 40px; padding: 0 12px; font-weight: 500; }
-.acc-tag { display: inline-block; margin-left: 6px; font-size: .75rem; color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .acc-list .row-btn { gap: 10px; align-items: center; }
 .acc-list .dot { width: 30px; height: 30px; font-size: 1rem; }
-.filters .acc-filter { flex: 1 1 100%; min-width: 0; margin-top: 0; }
 .acc-intro { display: flex; flex-direction: column; gap: 8px; border-color: var(--primary); }
 
 /* Barra de selecao numa so linha (desliza na horizontal): nao tapa a lista */
@@ -394,3 +386,31 @@ input[type='search'], input[type='date'] {
 .badge.pairb { display: inline-block; align-self: flex-start; margin-top: 2px; background: color-mix(in srgb, #3b82f6 16%, transparent); color: #1d4ed8; padding: 2px 8px; border-radius: 999px; font-size: .75rem; }
 .counter-box { display: flex; flex-direction: column; gap: 6px; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--primary); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+
+/* ---- Lista de transações: uma linha por transação, sem cartões ---- */
+.list.txl { background: transparent; border: 0; border-radius: 0; }
+.txl .tx-row { padding-left: 4px; padding-right: 4px; }
+.tx-sub { font-size: .8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nocat { font-style: italic; }
+.amt { font-weight: 500; }
+.amt-pos { color: var(--success); }
+.amt-muted { color: var(--muted); }
+.dot.neutral { background: color-mix(in srgb, var(--muted) 20%, transparent); color: var(--muted); font-weight: 700; }
+.list-end { height: 96px; }
+/* ---- Filtros: pesquisa + botão + chips ---- */
+.filter-btn { position: relative; flex: none; }
+.filter-badge {
+  position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+  display: grid; place-items: center; font-size: .7rem; line-height: 1; background: var(--primary); color: var(--primary-text);
+}
+.fbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.fchips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.fchip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; font-size: .9rem; cursor: pointer;
+}
+.fchip.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.fchip.small { min-height: 28px; padding: 0 2px 0 10px; font-size: .8rem; cursor: default; }
+.fchip.small button { min-width: 28px; min-height: 28px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.fdates { display: flex; gap: 8px; margin-top: 8px; }
+.fdates label { flex: 1; min-width: 0; }
