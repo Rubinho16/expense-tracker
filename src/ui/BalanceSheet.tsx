@@ -8,6 +8,7 @@ import { formatMoney, parseAmount } from '../domain/money';
 import { displayName } from '../domain/txList';
 import { bumpData, navigate, showToast, useApp } from './store';
 import { Sheet } from './Sheet';
+import { ConfirmSheet } from './ConfirmSheet';
 
 /**
  * Conferir o saldo de uma conta: escrever o saldo do banco (fica guardado) e ver o histórico.
@@ -25,6 +26,7 @@ export function BalanceSheet(props: { account: Account; onClose: () => void; sho
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<BalanceCheck | null>(null);
   const money = (n: number) => formatMoney(n, account.currency, lang);
   const signedMoney = (n: number) => (n > 0 ? '+' : '') + money(n);
 
@@ -112,7 +114,7 @@ export function BalanceSheet(props: { account: Account; onClose: () => void; sho
                   {r.status === 'mismatch' && <span class="muted"> · {t('bal.calculated', { amount: money(r.calculated!) })}</span>}
                 </span>
               </span>
-              <button type="button" class="icon-btn" aria-label={t('bal.deleteCheck')} title={t('bal.deleteCheck')} onClick={() => void remove(r.check)}>✕</button>
+              <button type="button" class="icon-btn" aria-label={t('bal.deleteCheck')} title={t('bal.deleteCheck')} onClick={() => setToDelete(r.check)}>✕</button>
             </div>
             {r.status === 'mismatch' && (
               <button type="button" class="link-btn small-text" onClick={() => setOpen(open === r.check.id ? null : r.check.id)}>
@@ -138,6 +140,17 @@ export function BalanceSheet(props: { account: Account; onClose: () => void; sho
           </li>
         ))}
       </ul>
+      {toDelete && (
+        <ConfirmSheet
+          text={t('confirm.balance', { date: toDelete.date, amount: money(toDelete.balance) })}
+          onConfirm={() => {
+            const c = toDelete;
+            setToDelete(null);
+            return remove(c);
+          }}
+          onCancel={() => setToDelete(null)}
+        />
+      )}
     </Sheet>
   );
 }

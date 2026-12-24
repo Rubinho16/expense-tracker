@@ -20,6 +20,7 @@ import { CategoryChips } from './CategoryChips';
 import { useDragSelect } from './useDragSelect';
 import { TxFilterSheet } from './TxFilterSheet';
 import { BalanceSheet } from './BalanceSheet';
+import { ConfirmSheet } from './ConfirmSheet';
 import { reminderDue } from '../domain/balance';
 import { activeFilterCount, loadFilters, NONE, periodRange, saveFilters, type TxFilters } from './txFilters';
 
@@ -88,6 +89,7 @@ export function TransactionsScreen() {
   const [filterSheet, setFilterSheet] = useState(false);
   const [checks, setChecks] = useState<BalanceCheck[]>([]);
   const [balanceOf, setBalanceOf] = useState<Account | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [accountSheet, setAccountSheet] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [pending, setPending] = useState<ImportDraft | null>(null);
@@ -314,10 +316,7 @@ export function TransactionsScreen() {
             <button class="btn primary small" onClick={() => navigate('/import')}>{t('import.continue')}</button>
             <button
               class="btn small"
-              onClick={async () => {
-                await deleteDraft();
-                setPending(null);
-              }}
+              onClick={() => setConfirmDiscard(true)}
             >
               {t('import.discard')}
             </button>
@@ -354,6 +353,18 @@ export function TransactionsScreen() {
             </div>
           ))}
         </section>
+      )}
+      {confirmDiscard && pending && (
+        <ConfirmSheet
+          text={t('confirm.draft', { file: pending.fileName })}
+          confirmLabel={t('confirm.discard')}
+          onConfirm={async () => {
+            await deleteDraft();
+            setPending(null);
+            setConfirmDiscard(false);
+          }}
+          onCancel={() => setConfirmDiscard(false)}
+        />
       )}
       {balanceOf && <BalanceSheet account={balanceOf} onClose={() => setBalanceOf(null)} />}
 

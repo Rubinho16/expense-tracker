@@ -85,6 +85,7 @@ await page.waitForSelector('.sheet .bal-cause .bal-tx');
 await page.click('.sheet .bal-cause .bal-tx:has-text("Lidl outra vez")');
 await page.waitForSelector('text=Editar transação');
 await page.click('button:has-text("Apagar")');
+await page.click('.sheet .confirm-yes');
 await page.waitForSelector('.tx-row');
 await goto('/accounts');
 await page.waitForFunction(() => document.querySelector('.cat-tree .row')?.textContent?.includes('Verificada'), null, { timeout: 5000 }).catch(() => {});
@@ -114,6 +115,9 @@ ok((await page.locator('.sheet .bal-item').count()) === 3, 'histórico com os 3 
 
 // 5. Apagar um saldo do histórico e desfazer
 await page.locator('.sheet .bal-item').first().locator('button[aria-label="Apagar este saldo"]').click();
+await page.waitForSelector('.sheet:has-text("Tens a certeza?")');
+ok((await page.innerText('.sheet:has-text("Tens a certeza?")')).includes('Vais apagar do histórico o saldo'), 'pergunta antes de apagar um saldo');
+await page.click('.sheet .confirm-yes');
 await page.waitForFunction(() => document.querySelectorAll('.sheet .bal-item').length === 2, null, { timeout: 5000 }).catch(() => {});
 ok((await page.locator('.sheet .bal-item').count()) === 2, 'apagar um saldo');
 await page.click('.toast button:has-text("Desfazer")');

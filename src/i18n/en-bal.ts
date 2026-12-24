@@ -45,5 +45,12 @@ export const enBal = {
   'bal.every.14': 'Every two weeks',
   'bal.every.30': 'Monthly',
   'bal.every.0': 'Off',
+  'confirm.title': 'Are you sure?',
+  'confirm.tx': 'You are about to delete the transaction "{desc}" ({amount}).',
+  'confirm.balance': 'You are about to delete the {date} balance ({amount}) from the history.',
+  'confirm.descRule': 'You are about to delete the rule "{match}" → "{replacement}". Transactions already saved do not change.',
+  'confirm.rule': 'You are about to delete the learned rule for {merchant}. Transactions already saved do not change.',
+  'confirm.draft': 'You are about to discard the import of "{file}". Lines you have not validated are lost (validated ones stay in the list).',
+  'confirm.discard': 'Discard',
   'restore.resultChecks': 'Checked balances: {a} added · {u} updated · {i} ignored',
 };

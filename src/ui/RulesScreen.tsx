@@ -6,6 +6,7 @@ import { navigate, useApp } from './store';
 import { CategoryChips } from './CategoryChips';
 import { categoryLabel } from '../domain/categories';
 import { Sheet } from './Sheet';
+import { ConfirmSheet } from './ConfirmSheet';
 
 const TYPES = TX_TYPES;
 
@@ -14,6 +15,7 @@ export function RulesScreen() {
   const [rules, setRules] = useState<CategoryRule[] | null>(null);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
 
   const reload = () => listRules().then((r) => setRules(r.sort((a, b) => b.confirmations - a.confirmations || a.merchant.localeCompare(b.merchant))));
@@ -103,15 +105,23 @@ export function RulesScreen() {
             </div>
             <button
               class="btn danger-outline"
-              onClick={async () => {
-                await deleteRule(rule.id);
-                await reload();
-                setEditing(null);
-              }}
+              onClick={() => setConfirmRemove(true)}
             >
               {t('common.delete')}
             </button>
           </div>
+          {confirmRemove && (
+            <ConfirmSheet
+              text={t('confirm.rule', { merchant: rule.merchant })}
+              onConfirm={async () => {
+                await deleteRule(rule.id);
+                await reload();
+                setConfirmRemove(false);
+                setEditing(null);
+              }}
+              onCancel={() => setConfirmRemove(false)}
+            />
+          )}
         </Sheet>
       )}
     </main>

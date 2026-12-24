@@ -4,6 +4,7 @@ import type { DescriptionRule } from '../data/types';
 import { deleteDescriptionRule, listDescriptionRules, listImportedDescriptions, RepoError, saveDescriptionRule } from '../data/repository';
 import { navigate, showToast } from './store';
 import { Sheet } from './Sheet';
+import { ConfirmSheet } from './ConfirmSheet';
 
 function errorText(e: unknown): string {
   if (e instanceof RepoError) {
@@ -17,6 +18,7 @@ function errorText(e: unknown): string {
 function RuleForm(props: { initial?: DescriptionRule; suggestions: string[]; onClose: () => void; onSaved: () => void }) {
   const [match, setMatch] = useState(props.initial?.match ?? '');
   const [replacement, setReplacement] = useState(props.initial?.replacement ?? '');
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState('');
 
   const save = async (e: Event) => {
@@ -54,11 +56,7 @@ function RuleForm(props: { initial?: DescriptionRule; suggestions: string[]; onC
             <button
               type="button"
               class="btn danger-outline"
-              onClick={async () => {
-                await deleteDescriptionRule(props.initial!.id);
-                showToast(t('drules.deleted'));
-                props.onSaved();
-              }}
+              onClick={() => setConfirmRemove(true)}
             >
               {t('common.delete')}
             </button>
@@ -66,6 +64,17 @@ function RuleForm(props: { initial?: DescriptionRule; suggestions: string[]; onC
           <button type="button" class="btn" onClick={props.onClose}>{t('common.cancel')}</button>
         </div>
       </form>
+      {confirmRemove && props.initial && (
+        <ConfirmSheet
+          text={t('confirm.descRule', { match: props.initial.match, replacement: props.initial.replacement })}
+          onConfirm={async () => {
+            await deleteDescriptionRule(props.initial!.id);
+            showToast(t('drules.deleted'));
+            props.onSaved();
+          }}
+          onCancel={() => setConfirmRemove(false)}
+        />
+      )}
     </Sheet>
   );
 }

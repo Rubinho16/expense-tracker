@@ -45,5 +45,12 @@ export const ptBal = {
   'bal.every.14': 'Quinzenal',
   'bal.every.30': 'Mensal',
   'bal.every.0': 'Desligado',
+  'confirm.title': 'Tens a certeza?',
+  'confirm.tx': 'Vais apagar a transação "{desc}" ({amount}).',
+  'confirm.balance': 'Vais apagar do histórico o saldo de {date} ({amount}).',
+  'confirm.descRule': 'Vais apagar a regra "{match}" → "{replacement}". As transações já guardadas não mudam.',
+  'confirm.rule': 'Vais apagar a regra aprendida para {merchant}. As transações já guardadas não mudam.',
+  'confirm.draft': 'Vais descartar a importação de "{file}". As linhas que ainda não validaste perdem-se (as já validadas ficam na lista).',
+  'confirm.discard': 'Descartar',
   'restore.resultChecks': 'Saldos conferidos: {a} adicionados · {u} atualizados · {i} ignorados',
 } as const;

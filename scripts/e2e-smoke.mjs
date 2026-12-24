@@ -100,6 +100,12 @@ await page.click('.tx-row');
 await page.waitForSelector('text=Editar transação');
 console.log('info  botão de ditado visível:', await page.isVisible('.mic-btn'));
 await page.click('button:has-text("Apagar")');
+await page.waitForSelector('.sheet:has-text("Tens a certeza?")');
+ok((await page.innerText('.sheet')).includes('Vais apagar a transação "Lidl Budapest"'), 'pergunta "Tens a certeza?" antes de apagar');
+await page.click('.sheet button:has-text("Cancelar")');
+ok(await page.isVisible('text=Editar transação'), 'Cancelar não apaga');
+await page.click('button:has-text("Apagar")');
+await page.click('.sheet .confirm-yes');
 await page.waitForSelector('text=Ainda não há transações');
 ok(true, 'apagar funciona');
 

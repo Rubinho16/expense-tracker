@@ -28,6 +28,7 @@ import { CategoryChips } from './CategoryChips';
 import { CurrencyPicker } from './CurrencyPicker';
 import { MicButton } from './MicButton';
 import { ClearableInput } from './ClearableInput';
+import { ConfirmSheet } from './ConfirmSheet';
 
 const errorKey = {
   amount: 'form.err.amount',
@@ -66,6 +67,7 @@ export function TransactionForm(props: { editId?: string }) {
   const [description, setDescription] = useState('');
   const [errors, setErrors] = useState<FormError[]>([]);
   const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
 
   const editing = !!props.editId;
@@ -331,12 +333,22 @@ export function TransactionForm(props: { editId?: string }) {
             </button>
           )}
           {editing && (
-            <button type="button" class="btn danger-outline" disabled={busy} onClick={() => void remove()}>
+            <button type="button" class="btn danger-outline" disabled={busy} onClick={() => setConfirmRemove(true)}>
               {t('common.delete')}
             </button>
           )}
         </div>
       </form>
+      {confirmRemove && orig && (
+        <ConfirmSheet
+          text={t('confirm.tx', { desc: orig.description || t('common.noCategory'), amount: fmt(orig.amount, orig.currency, getLanguage()) })}
+          onConfirm={() => {
+            setConfirmRemove(false);
+            return remove();
+          }}
+          onCancel={() => setConfirmRemove(false)}
+        />
+      )}
     </main>
   );
 }
