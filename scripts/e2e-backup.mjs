@@ -76,8 +76,8 @@ await seed(A.page);
 ok((await A.page.locator('.tx-row').count()) === 15, 'dispositivo A: 15 transações');
 
 // Menu ⋮ → Exportar e backup
-await A.page.click('button[aria-label="Mais opções"]');
-await A.page.click('.sheet button:has-text("Exportar e backup")');
+await A.page.click('button[aria-label="Definições"]');
+await A.page.click('button:has-text("Exportar e backup")');
 await A.page.waitForSelector('h1:has-text("Exportar e backup")');
 ok((await A.page.innerText('#last-backup')).includes('Ainda não fizeste backup'), 'antes de partilhar: "Ainda não fizeste backup"');
 

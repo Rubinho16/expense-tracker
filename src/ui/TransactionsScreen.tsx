@@ -92,7 +92,6 @@ export function TransactionsScreen() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [categorySheet, setCategorySheet] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [typeSheet, setTypeSheet] = useState(false);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
   const [hintSeen, setHintSeen] = useState(() => localStorage.getItem('tx-select-hint') === '1');
@@ -290,12 +289,8 @@ export function TransactionsScreen() {
           <button class="btn small" onClick={exitSelecting}>{t('common.cancel')}</button>
         ) : (
           <>
-            {all && all.length > 0 && (
-              <button class="icon-btn" aria-label={t('tx.select')} title={t('tx.select')} onClick={() => setSelecting(true)}>☑️</button>
-            )}
             <button class="icon-btn" aria-label={t('settings.categories')} onClick={() => navigate('/categories')}>🏷️</button>
             <button class="icon-btn" aria-label={t('settings.title')} onClick={() => navigate('/settings')}>⚙️</button>
-            <button class="icon-btn" aria-label={t('menu.more')} title={t('menu.more')} onClick={() => setMenuOpen(true)}>⋮</button>
           </>
         )}
       </header>
@@ -448,20 +443,6 @@ export function TransactionsScreen() {
             {t('tx.deleteSelected', { n: selIds.length })}
           </button>
         </div>
-      )}
-
-      {menuOpen && (
-        <Sheet title={t('menu.more')} onClose={() => setMenuOpen(false)}>
-          <div class="form menu">
-            <button class="btn" onClick={() => navigate('/backup')}>💾 {t('backup.title')}</button>
-            <button class="btn" onClick={() => navigate('/import')}>⬆ {t('import.button')}</button>
-            <button class="btn" onClick={() => navigate('/rules')}>🧠 {t('settings.rules')}</button>
-            <button class="btn" onClick={() => navigate('/desc-rules')}>✏️ {t('settings.descRules')}</button>
-            <button class="btn" onClick={() => navigate('/categories')}>🏷️ {t('settings.categories')}</button>
-            <button class="btn" onClick={() => navigate('/accounts')}>🏦 {t('acc.title')}</button>
-            <button class="btn" onClick={() => navigate('/pairs')}>🔗 {t('pairs.title')}</button>
-          </div>
-        </Sheet>
       )}
 
       {filterSheet && (

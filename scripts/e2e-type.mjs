@@ -1,6 +1,6 @@
 // E2E: ver e mudar o tipo das transações; etiqueta e filtro na lista.
 import { chromium } from 'playwright-core';
-import { setFilter } from './e2e-helpers.mjs';
+import { setFilter, enterSelect } from './e2e-helpers.mjs';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
 const CHROME = process.env.CHROME ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
@@ -73,7 +73,7 @@ ok((await page.locator('.tx-row').count()) === 1, 'a pesquisa também encontra p
 // 5. Mudar o tipo de várias de uma vez
 await page.fill('input.search', '');
 await setFilter(page, 'types', 'Despesa');
-await page.click('button[aria-label="Selecionar várias"]');
+await enterSelect(page);
 await page.click('.selbar button:has-text("Selecionar todas (2)")');
 await page.click('.selbar button:has-text("Tipo")');
 await page.click('.sheet button:has-text("Investimento")');

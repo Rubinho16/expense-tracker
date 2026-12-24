@@ -1,6 +1,6 @@
 // E2E: subcategorias, emojis nas categorias e botão ✕ da descrição. Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
-import { setFilter } from './e2e-helpers.mjs';
+import { setFilter, enterSelect } from './e2e-helpers.mjs';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
 const CHROME = process.env.CHROME ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
@@ -106,7 +106,7 @@ ok((await page.locator('.tx-row').count()) === 1, 'pesquisa encontra pelo nome d
 await page.fill('input.search', '');
 
 // 9. Mudar categoria em lote para uma subcategoria
-await page.click('button[aria-label="Selecionar várias"]');
+await enterSelect(page);
 await page.click('.selbar button:has-text("Selecionar todas (2)")');
 await page.click('.selbar button:has-text("Categoria")');
 await page.click('.sheet .chips button.chip:has-text("Casa")');

@@ -38,3 +38,18 @@ export async function setFilter(page, group, ...labels) {
   await page.click('.fsheet .btn.primary');
   await page.waitForFunction(() => !document.querySelector('.fsheet'));
 }
+
+/** Entra no modo de seleção como no iPhone: toque longo numa linha (e deixa a seleção vazia). */
+export async function enterSelect(page, index = 0) {
+  const cdp = await page.context().newCDPSession(page);
+  await page.locator('.tx-row').nth(index).scrollIntoViewIfNeeded();
+  const b = await page.locator('.tx-row').nth(index).boundingBox();
+  const p = { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+  await page.waitForTimeout(700);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForSelector('.selbar');
+  await page.waitForTimeout(450);
+  await page.click('.selbar button:has-text("Limpar")');
+  await cdp.detach();
+}

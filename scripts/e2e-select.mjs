@@ -1,6 +1,6 @@
 // E2E da seleção múltipla, filtros e apagar em lote. Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
-import { afterUpload, answerDups, closeEditor, setFilter } from './e2e-helpers.mjs';
+import { afterUpload, answerDups, closeEditor, setFilter, enterSelect } from './e2e-helpers.mjs';
 import { fileURLToPath } from 'node:url';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
@@ -66,7 +66,7 @@ await page.fill('input.search', '');
 ok((await rows()) === 15, 'limpar filtros volta às 15');
 
 // Modo de seleção
-await page.click('button[aria-label="Selecionar várias"]');
+await enterSelect(page);
 await page.waitForSelector('.selbar');
 await page.locator('.tx-row').first().click();
 ok((await selbar()).includes('1 selecionadas'), 'tocar numa linha seleciona-a (sem abrir a edição)');
@@ -97,7 +97,7 @@ await page.waitForFunction(() => document.querySelectorAll('.tx-row').length ===
 ok(true, 'Desfazer repõe as 4 transações (15)');
 
 // Selecionar todas sem filtros
-await page.click('button[aria-label="Selecionar várias"]');
+await enterSelect(page);
 await page.click('.selbar button:has-text("Selecionar todas (15)")');
 ok((await selbar()).includes('15 selecionadas'), 'selecionar todas (15)');
 await page.click('.screen-head button:has-text("Cancelar")');
@@ -151,7 +151,7 @@ await page.click('.screen-head button:has-text("Cancelar")');
 
 // ── Mudar a categoria de várias de uma vez ──
 await page.fill('input.search', 'mercadona');
-await page.click('button[aria-label="Selecionar várias"]');
+await enterSelect(page);
 await page.click('.selbar button:has-text("Selecionar todas (4)")');
 await page.click('.selbar button:has-text("Categoria")');
 await page.click('.sheet button.chip:has-text("Casa")');
@@ -174,7 +174,7 @@ ok(ruleBefore.includes('Supermercado') && ruleBefore.includes('4× confirmada ·
 await page.evaluate(() => (location.hash = '/'));
 await page.waitForSelector('.tx-row');
 await page.fill('input.search', 'mercadona');
-await page.click('button[aria-label="Selecionar várias"]');
+await enterSelect(page);
 await page.click('.selbar button:has-text("Selecionar todas (4)")');
 await page.click('.selbar button:has-text("Categoria")');
 await page.click('.sheet button.chip:has-text("Casa")');

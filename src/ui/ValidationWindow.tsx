@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, tn, getLanguage, type Key } from '../i18n';
 import { TX_TYPES, type Account, type CategoryRule, type DraftRow, type ImportDraft, type Transaction } from '../data/types';
 import { categoryUsageCounts, createCategory, deleteDraft, listCategories, listRules, listTransactions, saveDraft, upsertDescriptionRule } from '../data/repository';
-import { suggestEmoji } from '../domain/emoji';
+import { suggestSubEmoji, suggestUniqueEmoji } from '../domain/emoji';
 import { COLORS } from './categoryDefaults';
 import { formatMoney } from '../domain/money';
 import { closeDraft, commitRows, isValidatable } from '../import/accept';
@@ -126,11 +126,11 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
       for (const m of missing) {
         let top = findTop(m.name);
         if (!top) {
-          top = await createCategory({ name: m.name, icon: suggestEmoji(m.name) ?? '🏷️', color: COLORS[colorIdx++ % COLORS.length] });
+          top = await createCategory({ name: m.name, icon: suggestUniqueEmoji(m.name, cats.map((c) => c.icon)) ?? '🏷️', color: COLORS[colorIdx++ % COLORS.length] });
           cats = [...cats, top];
         }
         if (m.sub && !cats.some((c) => c.parentId === top!.id && c.name.trim().toLocaleLowerCase() === m.sub!.trim().toLocaleLowerCase())) {
-          const sub = await createCategory({ name: m.sub, parentId: top.id, icon: suggestEmoji(m.sub) ?? top.icon, color: top.color });
+          const sub = await createCategory({ name: m.sub, parentId: top.id, icon: suggestSubEmoji(m.sub, cats.map((c) => c.icon), top.icon), color: top.color });
           cats = [...cats, sub];
         }
       }

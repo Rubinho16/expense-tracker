@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import type { Category } from '../data/types';
 import { categoryUsageCounts, createCategory, deleteCategory, RepoError, reorderCategories, updateCategory } from '../data/repository';
 import { childrenOf, topCategories, treeOrder } from '../domain/categories';
-import { EMOJI_CHOICES, lastGrapheme, suggestUniqueEmoji } from '../domain/emoji';
+import { EMOJI_CHOICES, lastGrapheme, suggestSubEmoji, suggestUniqueEmoji } from '../domain/emoji';
 import { navigate, refreshCategories, useApp } from './store';
 import { COLORS } from './categoryDefaults';
 import { Sheet } from './Sheet';
@@ -74,7 +74,9 @@ export function CategoryForm(props: { initial?: Category; parentId?: string | nu
   const hasChildren = !!init && categories.some((c) => c.parentId === init.id);
   const parentOptions = topCategories(categories).filter((c) => c.id !== init?.id);
   // Por defeito, cada categoria tem um ícone que mais nenhuma usa.
-  const auto = !iconTouched ? suggestUniqueEmoji(name, categories.filter((c) => c.id !== init?.id).map((c) => c.icon)) : null;
+  const others = categories.filter((c) => c.id !== init?.id).map((c) => c.icon);
+  const parentNow = parentId ? categories.find((c) => c.id === parentId) : undefined;
+  const auto = iconTouched ? null : parentNow ? suggestSubEmoji(name, others, parentNow.icon) : suggestUniqueEmoji(name, others);
   const shownIcon = iconTouched ? icon : (auto ?? icon);
 
   const save = async (e: Event) => {

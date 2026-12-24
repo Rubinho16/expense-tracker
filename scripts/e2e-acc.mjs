@@ -1,6 +1,6 @@
 // E2E: contas (Fase B). Requer `npm run build` + `npx vite preview --port 4173`.
 import { chromium } from 'playwright-core';
-import { afterUpload, answerDups, closeEditor, setFilter } from './e2e-helpers.mjs';
+import { afterUpload, answerDups, closeEditor, setFilter, enterSelect } from './e2e-helpers.mjs';
 import { fileURLToPath } from 'node:url';
 
 const APP = process.env.APP_URL ?? 'http://localhost:4173/';
@@ -76,7 +76,7 @@ ok(!(await page.isVisible('.acc-intro')), 'com contas, o convite já não aparec
 await setFilter(page, 'accs', 'Partilhada');
 ok((await page.locator('.tx-row').count()) === 1, 'filtro Partilhada: 1');
 await setFilter(page, 'accs');
-await page.click('button[aria-label="Selecionar várias"]');
+await enterSelect(page);
 await page.click('.selbar button:has-text("Selecionar todas (2)")');
 await page.click('.selbar button:has-text("Conta")');
 await page.click('.sheet .row-btn:has-text("Partilhada")');

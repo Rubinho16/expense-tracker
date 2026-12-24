@@ -107,6 +107,14 @@ export function suggestUniqueEmoji(name: string, used: string[]): string | null 
   if (s && !taken.has(s)) return s;
   return EMOJI_CHOICES.find((e) => e !== '🏷' && !taken.has(e)) ?? null;
 }
+/**
+ * Emoji para uma subcategoria: o sugerido pelo nome, se estiver livre ou for o da principal; senão o da principal.
+ * (Uma subcategoria pode ter o emoji da categoria mãe, mas não o de outra categoria.)
+ */
+export function suggestSubEmoji(name: string, used: string[], parentIcon: string): string {
+  const s = suggestEmoji(name);
+  return s && (s === parentIcon || !used.includes(s)) ? s : parentIcon;
+}
 /** Último "carácter" visível (um emoji pode ocupar vários códigos, por exemplo 👨‍👩‍👧 ou 🇵🇹). */
 export function lastGrapheme(s: string): string {
   const text = s.trim();
