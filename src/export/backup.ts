@@ -263,6 +263,9 @@ export async function restoreBackup(data: BackupData, mode: RestoreMode): Promis
         lastBackupAt: s?.lastBackupAt ?? null,
         backupReminderEnabled: s?.backupReminderEnabled ?? true,
         onboardingDone: s?.onboardingDone ?? data.categories.length > 0,
+        // Campos opcionais: só se o backup os tiver (backups antigos não têm).
+        ...(s?.lastManualAccountId !== undefined ? { lastManualAccountId: s.lastManualAccountId } : {}),
+        ...(s?.accountsIntroDismissed !== undefined ? { accountsIntroDismissed: s.accountsIntroDismissed } : {}),
       });
       for (const t of TABLES) res[t].added = data[t].length;
       return;

@@ -144,14 +144,22 @@ export async function replaceRules(rules: CategoryRule[]): Promise<void> {
 export async function deleteTransactions(ids: string[]): Promise<void> {
   await db.transaction('rw', db.transactions, async () => {
     const gone = (await db.transactions.bulkGet(ids)).filter((t): t is Transaction => !!t);
-    const pairIds = gone.map((t) => t.transferPairId).filter((p): p is string => !!p);
     await db.transactions.bulkDelete(ids);
-    if (pairIds.length) {
-      const set = new Set(ids);
-      const partners = (await db.transactions.toArray()).filter((t) => t.transferPairId && pairIds.includes(t.transferPairId) && !set.has(t.id));
-      for (const p of partners) await db.transactions.put({ ...p, transferPairId: null });
-    }
+    await unlinkPartners(gone, nowIso());
   });
+}
+
+/**
+ * Desliga as outras pontas das transferências de `gone` (transações que vão ser ou foram apagadas).
+ * Tem de correr dentro de uma transação com `db.transactions`. Devolve as versões anteriores (para "Desfazer").
+ */
+async function unlinkPartners(gone: Transaction[], ts: string): Promise<Transaction[]> {
+  const pairIds = new Set(gone.map((t) => t.transferPairId).filter((p): p is string => !!p));
+  if (!pairIds.size) return [];
+  const goneIds = new Set(gone.map((t) => t.id));
+  const partners = (await db.transactions.toArray()).filter((t) => t.transferPairId && pairIds.has(t.transferPairId) && !goneIds.has(t.id));
+  for (const p of partners) await db.transactions.put({ ...p, transferPairId: null, updatedAt: ts });
+  return partners;
 }
 
 /* ───────────── Transferências entre contas ───────────── */
@@ -399,7 +407,8 @@ export async function updateAccount(id: string, patch: Partial<Omit<Account, 'id
 
 export async function reorderAccounts(orderedIds: string[]): Promise<void> {
   await db.transaction('rw', db.accounts, async () => {
-    for (let i = 0; i < orderedIds.length; i++) await db.accounts.update(orderedIds[i], { order: i });
+    const ts = nowIso();
+    for (let i = 0; i < orderedIds.length; i++) await db.accounts.update(orderedIds[i], { order: i, updatedAt: ts });
   });
 }
 
@@ -438,12 +447,16 @@ export interface AccountDeletion {
   checks?: BalanceCheck[];
   /** Transações antes da operação (movidas ou apagadas), para o "Desfazer". */
   transactions: Transaction[];
+  /** Transações de outras contas alteradas (outra conta desta transação, ou par desligado), antes da operação. */
+  touched?: Transaction[];
   deleted: boolean;
 }
 
 /**
  * Apaga uma conta (atómico). As transações vão para `moveTo` (outra conta ou null = sem conta),
  * ou são apagadas com `deleteTransactions`.
+ * Nas outras contas: as que tinham esta conta como "outra conta" passam a ter `moveTo` (ou nenhuma),
+ * e, se as transações forem apagadas, as outras pontas das transferências ficam desligadas.
  */
 export async function deleteAccount(id: string, opts: { moveTo: string | null } | { deleteTransactions: true }): Promise<AccountDeletion> {
   return db.transaction('rw', [db.accounts, db.transactions, db.balanceChecks], async () => {
@@ -451,18 +464,42 @@ export async function deleteAccount(id: string, opts: { moveTo: string | null } 
     if (!account) throw new RepoError('NOT_FOUND');
     const moveTo = 'moveTo' in opts ? opts.moveTo : null;
     if (moveTo && (moveTo === id || !(await db.accounts.get(moveTo)))) throw new RepoError('INVALID_TARGET');
-    const transactions = await db.transactions.where('accountId').equals(id).toArray();
     const deleted = 'deleteTransactions' in opts;
+    const ts = nowIso();
+    const all = await db.transactions.toArray();
+    const transactions = all.filter((t) => t.accountId === id);
+
     if (deleted) await db.transactions.bulkDelete(transactions.map((t) => t.id));
     else {
-      const ts = nowIso();
       const share = moveTo ? ((await db.accounts.get(moveTo))?.share ?? 1) : 1;
-      for (const t of transactions) await db.transactions.put({ ...t, accountId: moveTo, share, updatedAt: ts });
+      for (const t of transactions) {
+        // Uma transferência para a conta de destino passaria a apontar para a própria conta.
+        const selfCounter = !!t.counterAccountId && (t.counterAccountId === id || t.counterAccountId === moveTo);
+        await db.transactions.put({ ...t, accountId: moveTo, share, ...(selfCounter ? { counterAccountId: null } : {}), updatedAt: ts });
+      }
     }
+
+    const goneIds = new Set(transactions.map((t) => t.id));
+    const gonePairs = deleted ? new Set(transactions.map((t) => t.transferPairId).filter((p): p is string => !!p)) : new Set<string>();
+    const touched: Transaction[] = [];
+    for (const t of all) {
+      if (goneIds.has(t.id)) continue;
+      const counter = t.counterAccountId === id;
+      const unlink = !!t.transferPairId && gonePairs.has(t.transferPairId);
+      if (!counter && !unlink) continue;
+      touched.push(t);
+      await db.transactions.put({
+        ...t,
+        ...(counter ? { counterAccountId: moveTo && moveTo !== t.accountId ? moveTo : null } : {}),
+        ...(unlink ? { transferPairId: null } : {}),
+        updatedAt: ts,
+      });
+    }
+
     const checks = await db.balanceChecks.where('accountId').equals(id).toArray();
     await db.balanceChecks.bulkDelete(checks.map((c) => c.id));
     await db.accounts.delete(id);
-    return { account, transactions, deleted, checks };
+    return { account, transactions, touched, deleted, checks };
   });
 }
 
@@ -481,6 +518,7 @@ export async function undoAccountDeletion(d: AccountDeletion): Promise<void> {
   await db.transaction('rw', [db.accounts, db.transactions, db.balanceChecks], async () => {
     await db.accounts.put(d.account);
     await db.transactions.bulkPut(d.transactions);
+    if (d.touched?.length) await db.transactions.bulkPut(d.touched);
     if (d.checks?.length) await db.balanceChecks.bulkPut(d.checks);
   });
 }
@@ -577,21 +615,31 @@ export async function listBatchesWithCounts(): Promise<{ batch: ImportBatch; cou
 
 /**
  * Apaga as transações de uma importação e o registo da importação (atómico). As regras aprendidas mantêm-se.
+ * As outras pontas de transferências ligadas (noutras importações ou registos manuais) ficam desligadas.
  * Devolve o que foi apagado, para o "Desfazer". Depois disto, o mesmo ficheiro pode voltar a ser importado.
  */
-export async function deleteBatch(batchId: string): Promise<{ transactions: Transaction[]; batch: ImportBatch | undefined }> {
+export interface BatchDeletion {
+  transactions: Transaction[];
+  batch: ImportBatch | undefined;
+  /** Outras pontas desligadas, antes da operação (para o "Desfazer" voltar a ligá-las). */
+  partners?: Transaction[];
+}
+
+export async function deleteBatch(batchId: string): Promise<BatchDeletion> {
   return db.transaction('rw', [db.transactions, db.batches], async () => {
     const transactions = await db.transactions.where('importBatchId').equals(batchId).toArray();
     const batch = await db.batches.get(batchId);
     await db.transactions.bulkDelete(transactions.map((t) => t.id));
+    const partners = await unlinkPartners(transactions, nowIso());
     await db.batches.delete(batchId);
-    return { transactions, batch };
+    return { transactions, batch, partners };
   });
 }
 
-export async function restoreBatch(data: { transactions: Transaction[]; batch: ImportBatch | undefined }): Promise<void> {
+export async function restoreBatch(data: BatchDeletion): Promise<void> {
   await db.transaction('rw', [db.transactions, db.batches], async () => {
     await db.transactions.bulkPut(data.transactions);
+    if (data.partners?.length) await db.transactions.bulkPut(data.partners);
     if (data.batch) await db.batches.put(data.batch);
   });
 }
