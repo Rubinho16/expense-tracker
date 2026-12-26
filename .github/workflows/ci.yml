@@ -1,0 +1,27 @@
+name: Verificar (testes e build)
+
+# Corre em cada Pull Request e em cada push para um branch que não seja o main.
+# Não publica nada: só confirma que os testes passam e que a app compila.
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          BASE: /expense-tracker/
