@@ -79,9 +79,9 @@ export interface Account {
   icon: string;
   color: string;
   currency: string;
-  /** Parte do utilizador, de 0 a 1 (1 = conta só dele). Usado a partir da Fase C. */
+  /** Parte do utilizador, de 0 a 1 (1 = conta só dele). */
   share: number;
-  /** O que é o dinheiro que entra: receita, transferência de outra conta, ou perguntar na importação. Fase C. */
+  /** O que é o dinheiro que entra: receita, transferência de outra conta, ou perguntar na importação. */
   incomingAs: 'income' | 'transfer' | 'ask';
   /** Lembrete de conferir o saldo, em dias (0 = desligado; ausente = 7). */
   balanceReminderDays?: number;
@@ -89,7 +89,7 @@ export interface Account {
   balanceSnoozedUntil?: ISODate | null;
   /** Nome curto para a lista de transações (ex.: "Casal"). Ausente = derivado do nome. */
   shortName?: string;
-  /** Conta de corretora (destino dos investimentos). Fase D. */
+  /** Conta de corretora (destino dos investimentos). */
   isInvestment: boolean;
   order: number;
   createdAt: ISODateTime;

@@ -1,16 +1,17 @@
 # Modelo de dados
 
 Contrato entre o Módulo 1 (Registo) e o Módulo 2 (Análise). Fonte de verdade em código: `src/data/types.ts`.
-Esquema atual: **versão 5** (`SCHEMA_VERSION`).
+Esquema atual: **versão 7** (`SCHEMA_VERSION`).
 
 | Versão | Alteração |
 |---|---|
 | 1 | Transações, categorias, regras, perfis, lotes, taxas, definições |
 | 2 | Tabela `drafts` (rascunho da importação de CSV). Campo opcional `Transaction.completedDate` |
+| 3 | Tabela `descriptionRules` (regras manuais de substituição da descrição). Campo opcional `Transaction.originalDescription` |
+| 4 | Subcategorias: campo `Category.parentId` (as categorias existentes passam a principais) |
 | 5 | Contas: tabela `accounts`, `Transaction.accountId`, `ImportBatch.accountId`, `ImportProfile.lastAccountId` (as transações existentes ficam sem conta) |
 | 6 | Conferência de saldos: tabela `balanceChecks`, `Account.balanceReminderDays`, `Account.balanceSnoozedUntil` |
-| 4 | Subcategorias: campo `Category.parentId` (as categorias existentes passam a principais) |
-| 3 | Tabela `descriptionRules` (regras manuais de substituição da descrição). Campo opcional `Transaction.originalDescription` |
+| 7 | Índice `transferPairId` em `transactions` (encontrar a outra ponta de uma transferência). Os dados não mudam |
 
 ## Regras de estabilidade
 - Alterar um campo ou tabela exige: nova `this.version(n)` em `src/data/db.ts` (nunca editar versões antigas), função `upgrade`, atualizar `SCHEMA_VERSION`, atualizar este documento e adicionar teste de migração.
@@ -37,7 +38,7 @@ Esquema atual: **versão 5** (`SCHEMA_VERSION`).
 ## Tabelas (IndexedDB, via Dexie)
 
 ### Transaction (`transactions`)
-Índices: `id, date, categoryId, type, importHash, importBatchId, source`
+Índices: `id, date, categoryId, type, importHash, importBatchId, source, accountId, transferPairId`
 
 | Campo | Tipo | Notas |
 |---|---|---|
@@ -45,7 +46,7 @@ Esquema atual: **versão 5** (`SCHEMA_VERSION`).
 | accountId | string \| null (opcional) | Conta. null ou ausente = sem conta |
 | share | number (opcional, 0 a 1) | Parte do utilizador. Ausente = 1. Só se aplica a despesas e receitas |
 | counterAccountId | string \| null (opcional) | A outra conta numa transferência (origem de uma entrada) ou investimento |
-| transferPairId | string \| null (opcional) | Id comum às duas pontas de uma transferência ligada. Apagar uma ponta desliga a outra |
+| transferPairId | string \| null (opcional) | Id comum às duas pontas de uma transferência ligada. Apagar uma ponta (sozinha, numa importação ou com a conta) desliga a outra |
 | date | string | `YYYY-MM-DD`. No CSV Revolut é a data de `Started Date` (nunca `Completed Date`, que muda despesas de mês) |
 | completedDate | string \| null (opcional) | Só CSV: data de conclusão no banco. Nunca usar para agrupar por mês |
 | amount | number | Moeda original, com sinal |
@@ -65,13 +66,13 @@ Esquema atual: **versão 5** (`SCHEMA_VERSION`).
 
 ### Account (`accounts`)
 Índices: `id, order`
-`{ id, name, icon, color, currency, share, incomingAs, isInvestment, order, createdAt, updatedAt }`
+`{ id, name, shortName?, icon, color, currency, share, incomingAs, isInvestment, balanceReminderDays?, balanceSnoozedUntil?, order, createdAt, updatedAt }`
 - Só existem as contas que o utilizador cria (a app não cria contas sozinha). Nomes únicos, sem distinguir maiúsculas.
 - `share`: parte do utilizador (0 a 1). Ao importar ou registar, a transação recebe a parte da conta; mudar a parte da conta só altera as transações antigas se o utilizador pedir.
 - `incomingAs`: o que é o dinheiro que entra (`income`, `transfer`, ou `ask` = perguntar na importação).
 - `isInvestment`: conta de corretora. Aparece primeiro como destino de um investimento e fica fora do emparelhamento de transferências (os investimentos têm uma só ponta).
 - Emparelhamento (`src/domain/pairs.ts`): montantes opostos, mesma moeda, contas diferentes, datas a ±2 dias; cada transação entra num só par.
-- Apagar uma conta: as transações vão para outra conta, ficam sem conta, ou são apagadas (escolha do utilizador).
+- Apagar uma conta: as transações vão para outra conta, ficam sem conta, ou são apagadas (escolha do utilizador). Nas outras contas, `counterAccountId` passa para a conta de destino (ou fica vazio) e, se as transações forem apagadas, as outras pontas das transferências ficam desligadas. Os saldos conferidos da conta são apagados. Tudo isto é desfeito pelo "Desfazer".
 - Para filtrar: `listTransactions({ accountIds: [id, null] })` (null = sem conta).
 
 ### Category (`categories`)
@@ -124,13 +125,15 @@ Rascunho da importação em curso (um só, id `current`). Guarda as linhas já c
 Chave `date`. `{ date, base: "EUR", rates: { HUF: 392.1, ... } }`
 
 ### Settings (`settings`)
-Registo único com `id: "main"`. `{ language: "pt-PT"|"en", baseCurrency: "EUR", schemaVersion, lastBackupAt, backupReminderEnabled, onboardingDone }`
+Registo único com `id: "main"`. `{ language: "pt-PT"|"en", baseCurrency: "EUR", schemaVersion, lastBackupAt, backupReminderEnabled, onboardingDone, lastManualAccountId?, accountsIntroDismissed? }`
+- `schemaVersion` é a versão com que o registo foi criado ou restaurado; a versão em uso é sempre `SCHEMA_VERSION`.
 
 ## Repositório (`src/data/repository.ts`)
-- `listTransactions({ from?, to?, categoryIds?, type? })`: mais recentes primeiro. `categoryIds` aceita `null` para "sem categoria".
+- `listTransactions({ from?, to?, categoryIds?, type?, accountIds? })`: mais recentes primeiro. `categoryIds` e `accountIds` aceitam `null` ("sem categoria", "sem conta").
 - `addTransaction`, `updateTransaction`, `deleteTransaction`, `restoreTransaction`, `getTransaction`.
 - `listCategories`, `createCategory`, `updateCategory`, `reorderCategories`, `deleteCategory(id, moveToId|null)`, `categoryUsageCounts`.
-- `listRules`, `getSettings`, `updateSettings`.
+- `listAccounts`, `listBalanceChecks`, `listRules`, `getSettings`, `updateSettings`.
+- Funções puras para relatórios: `myBase` (`src/domain/share.ts`), `withDescendants`/`rootId`/`categoryLabel` (`src/domain/categories.ts`), `reconcile`/`currentBalance` (`src/domain/balance.ts`).
 
 ## Formato do backup
 
@@ -140,6 +143,8 @@ Gerado em `src/export/backup.ts`. Nome: `expense-tracker-backup-AAAA-MM-DD.zip`.
 ```
 {
   transactions: Transaction[],
+  accounts:     Account[],
+  balanceChecks: BalanceCheck[],
   categories:   Category[],
   rules:        CategoryRule[],
   descriptionRules: DescriptionRule[],
@@ -155,19 +160,19 @@ Os registos têm exatamente a forma das tabelas descritas acima. O rascunho da i
 ```
 {
   appName:       "expense-tracker",
-  schemaVersion: 3,
+  schemaVersion: 7,
   exportedAt:    "2026-12-19T10:00:00.000Z",
-  counts:        { transactions, categories, rules, descriptionRules, profiles, batches, fxRates, settings },
+  counts:        { transactions, accounts, balanceChecks, categories, rules, descriptionRules, profiles, batches, fxRates, settings },
   checksum:      "<SHA-256 em hexadecimal dos bytes de backup.json>"
 }
 ```
 
 ### Validação ao restaurar
 O ZIP é recusado, sem alterar nada, se: não for um ZIP, faltar um dos ficheiros, o manifesto for ilegível, `appName` for outro, o checksum não bater, `schemaVersion` for maior que a da app ("Atualiza a app antes de restaurar"), os dados forem inválidos, ou as contagens do manifesto não baterem com o conteúdo.
-Backups de versões anteriores são migrados (um backup v2 não tem `descriptionRules`: conta como lista vazia) (`MIGRATIONS` em `src/export/backup.ts`; ao subir `SCHEMA_VERSION`, acrescentar o passo correspondente).
+Backups de versões anteriores são migrados (as tabelas que ainda não existiam, como `descriptionRules` antes da v3, `accounts` antes da v5 e `balanceChecks` antes da v6, contam como listas vazias) (`MIGRATIONS` em `src/export/backup.ts`; ao subir `SCHEMA_VERSION`, acrescentar o passo correspondente).
 
 ### Modos de restauro (sempre atómicos)
-- **Substituir:** apaga transações, categorias, regras, perfis, lotes, taxas e rascunho, e repõe os do backup. As definições também vêm do backup.
+- **Substituir:** apaga transações, contas, saldos conferidos, categorias, regras, perfis, lotes, taxas e rascunho, e repõe os do backup. As definições também vêm do backup (incluindo a última conta usada e o convite das contas).
 - **Juntar:** junta por `id`. O que já existe mantém-se; em conflito prevalece o `updatedAt` mais recente.
   - Transações com o mesmo `importHash` não são duplicadas (mesmo com ids diferentes).
   - Categorias com o mesmo nome entre irmãs (sem distinguir maiúsculas) contam como a mesma; a estrutura (principal e ordem) das que já existem é a deste dispositivo; as referências do backup (transações e regras) são redirecionadas.

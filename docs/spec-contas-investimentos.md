@@ -29,14 +29,13 @@ Transferir 500 € da conta pessoal para a conta partilhada não é gasto. Gasto
 
 ## 2. Contas
 
-`Account { id, name, icon, color, currency, share, incomingAs, isInvestment, order, archived, createdAt, updatedAt }`
+`Account { id, name, shortName?, icon, color, currency, share, incomingAs, isInvestment, order, createdAt, updatedAt }`
 
 | Campo | Significado |
 |---|---|
 | `share` | Parte do utilizador, de 0 a 1. Pessoal = 1; casal = 0,5. Editável |
 | `incomingAs` | O que é o dinheiro que entra na conta: `income` (receita), `transfer` (transferência de outra conta) ou `ask` (perguntar sempre na importação) |
 | `isInvestment` | Conta de corretora: aparece como destino dos investimentos; normalmente sem transações próprias |
-| `archived` | Esconder uma conta sem a apagar |
 
 - Criar, editar, reordenar e apagar contas a qualquer momento (Definições → Contas).
 - Apagar uma conta com transações: o utilizador escolhe **mover** as transações para outra conta ou **apagá-las** (com confirmação explícita e "Desfazer").
@@ -75,14 +74,14 @@ Transferir 500 € da conta pessoal para a conta partilhada não é gasto. Gasto
 - Filtros: pesquisa, categoria, tipo e **conta**.
 - Montante mostrado = parte do utilizador.
 
-## 7. Alterações ao modelo de dados (esquema v5)
+## 7. Alterações ao modelo de dados (esquema v5; hoje v7, ver `docs/data-model.md`)
 
 - Nova tabela `accounts`.
 - `Transaction`: `accountId` (null = sem conta), `share` (0 a 1), `type` aceita `'investment'`, `counterAccountId?`, `transferPairId?`.
 - `ImportBatch`, `ImportDraft`: `accountId`.
 - `ImportProfile`: `lastAccountId?` (sugestão de conta).
 - `Settings`: `lastManualAccountId?`.
-- Backup: inclui `accounts`; backups antigos são migrados (conta "Pessoal" criada, `share = 1`).
+- Backup: inclui `accounts`; backups antigos são migrados sem contas (as transações ficam sem conta, como na migração da base).
 - `docs/data-model.md` é atualizado em cada fase.
 
 ## 8. Fases
@@ -98,6 +97,7 @@ Cada fase termina com testes a passar, migração e backup compatíveis, e publi
 
 ## 9. Decisões tomadas
 
+- Arquivar contas (esconder sem apagar) ficou de fora: não foi implementado. Para deixar de usar uma conta, apaga-se e as transações vão para outra conta.
 - Contas livres (sem contas fixas no código); nada específico do Revolut fora do perfil de CSV.
 - Investimento é um tipo próprio, não uma transferência.
 - Guarda-se o total e a parte; mostra-se a parte.
