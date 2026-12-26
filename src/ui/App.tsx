@@ -12,19 +12,7 @@ import { DescriptionRulesScreen } from './DescriptionRulesScreen';
 import { BatchesScreen } from './BatchesScreen';
 import { AccountsScreen } from './AccountsScreen';
 import { PairsScreen } from './PairsScreen';
-
-function AnalysisScreen() {
-  return (
-    <main class="screen">
-      <header class="screen-head"><h1>{t('nav.analysis')}</h1></header>
-      <div class="empty">
-        <p class="big">📊</p>
-        <p><strong>{t('analysis.soon')}</strong></p>
-        <p class="muted">{t('analysis.soonText')}</p>
-      </div>
-    </main>
-  );
-}
+import { AnalysisScreen } from './AnalysisScreen';
 
 function Toast() {
   const { toast } = useApp();

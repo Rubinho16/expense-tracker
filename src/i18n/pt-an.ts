@@ -1,0 +1,21 @@
+/** Textos do separador Análise. */
+export const ptAn = {
+  'an.expense': 'Despesas',
+  'an.income': 'Receitas',
+  'an.balance': 'Saldo',
+  'an.invested': 'Investido',
+  'an.prevHint': 'Comparado com {from} – {to}.',
+  'an.byCategory': 'Despesas por categoria',
+  'an.direct': '{name} (sem subcategoria)',
+  'an.seeTx': 'Ver transações',
+  'an.evolution': 'Evolução mensal',
+  'an.evoHint': 'Toca num mês para o ver em detalhe.',
+  'an.avg': 'Média: {amount} por mês',
+  'an.investments': 'Investimentos',
+  'an.contributed': 'Posto: {amount}',
+  'an.withdrawn': 'Retirado: {amount}',
+  'an.empty': 'Sem despesas neste período.',
+  'an.emptyAll': 'Ainda não há transações para analisar.',
+  'an.fxPending': '{n} transações com taxa de câmbio por confirmar: os valores podem mudar um pouco.',
+  'an.fxPendingOne': '1 transação com taxa de câmbio por confirmar: os valores podem mudar um pouco.',
+} as const;

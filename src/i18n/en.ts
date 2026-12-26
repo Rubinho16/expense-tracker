@@ -7,6 +7,7 @@ import { enTpl } from './en-tpl';
 import { enAcc } from './en-acc';
 import { enList } from './en-list';
 import { enBal } from './en-bal';
+import { enAn } from './en-an';
 
 export const en: Dict = {
   'app.name': 'Expense Tracker',
@@ -24,8 +25,6 @@ export const en: Dict = {
   'tx.title': 'Transactions',
   'tx.empty': 'No transactions yet.',
   'tx.emptyHint': 'Tap + to log your first expense.',
-  'analysis.soon': 'Coming soon',
-  'analysis.soonText': 'This is where dashboards and reports of your spending will live.',
   'onboarding.title': "Let's create your categories",
   'onboarding.text': 'Pick the ones that make sense for you. You can change everything later.',
   'onboarding.create': 'Create {n} categories',
@@ -103,4 +102,5 @@ export const en: Dict = {
   ...enAcc,
   ...enList,
   ...enBal,
+  ...enAn,
 };
