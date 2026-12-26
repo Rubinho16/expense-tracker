@@ -130,6 +130,7 @@ const MIGRATIONS: Record<number, (d: RawBackup) => RawBackup> = {
   4: (d) => ({ ...d, accounts: Array.isArray(d.accounts) ? d.accounts : [] }),
   // v5 -> v6: saldos conferidos por conta.
   5: (d) => ({ ...d, balanceChecks: Array.isArray(d.balanceChecks) ? d.balanceChecks : [] }),
+  6: (d) => d, // v7 só acrescenta um índice: os dados não mudam
   3: (d) => ({
     ...d,
     categories: Array.isArray(d.categories) ? (d.categories as RawBackup[]).map((c) => ({ ...c, parentId: c.parentId ?? null })) : d.categories,

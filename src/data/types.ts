@@ -317,5 +317,5 @@ export interface ImportDraft {
   otherAccountMatches?: { accountId: string | null; count: number }[];
 }
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 

@@ -66,6 +66,10 @@ export class AppDB extends Dexie {
     });
     // Versão 6: saldos conferidos pelo utilizador (conferência de saldos por conta).
     this.version(6).stores({ balanceChecks: 'id, accountId, date' });
+    // Versão 7: índice em transferPairId (encontrar a outra ponta de uma transferência sem ler tudo). Os dados não mudam.
+    this.version(7).stores({
+      transactions: 'id, date, categoryId, type, importHash, importBatchId, source, accountId, transferPairId',
+    });
   }
 }
 
