@@ -3,7 +3,7 @@ import { findExistingHashes, hashesInOtherAccounts, listAccounts, listCategories
 import { categoryLabel, resolveCategoryName } from '../domain/categories';
 import { findPartner, pairableAccountIds } from '../domain/pairs';
 import { classify, typeHint } from '../domain/classify';
-import { nowIso, todayIso } from '../domain/clock';
+import { daysApart, nowIso, todayIso } from '../domain/clock';
 import { convertToBase, getQuote } from '../domain/fx';
 import { sha256Hex } from '../domain/hash';
 import { normalizeMerchant } from '../domain/merchant';
@@ -13,7 +13,8 @@ import { applyDescriptionRules } from './draftOps';
 export const FEE_MERCHANT = 'COMISSAO';
 const feeLabel = (lang: Language) => (lang === 'en' ? 'Fee' : 'Comissão');
 
-const dayDiff = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+/** Possível duplicado: mesmo montante e moeda, com datas a ±2 dias. */
+const DUP_MAX_DAYS = 2;
 
 /** Índice por moeda e montante, para procurar possíveis duplicados depressa (ficheiros com milhares de linhas). */
 function duplicateIndex(txs: Transaction[]): Map<string, Transaction[]> {
@@ -28,7 +29,7 @@ function duplicateIndex(txs: Transaction[]): Map<string, Transaction[]> {
 }
 
 function possibleDuplicate(row: { amount: number; currency: string; date: string }, index: Map<string, Transaction[]>): string | null {
-  const hit = index.get(`${row.currency}|${row.amount.toFixed(2)}`)?.find((m) => dayDiff(m.date, row.date) <= 2);
+  const hit = index.get(`${row.currency}|${row.amount.toFixed(2)}`)?.find((m) => daysApart(m.date, row.date) <= DUP_MAX_DAYS);
   return hit?.id ?? null;
 }
 

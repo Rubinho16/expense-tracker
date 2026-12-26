@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { t, getLanguage } from '../i18n';
 import type { ImportDraft, ImportProfile } from '../data/types';
-import { deleteDraft, getDraft, listCategories, listDescriptionRules, listProfiles, listRules, saveDraft, saveProfile } from '../data/repository';
+import { getDraft, listCategories, listDescriptionRules, listProfiles, listRules, saveDraft, saveProfile } from '../data/repository';
 import { applyDescriptionRules, resolveFileCategories } from '../import/draftOps';
 import type { RawTable } from '../import/csv';
 import { TemplateButton } from './TemplateButton';
@@ -156,6 +156,3 @@ export function ImportScreen() {
     </main>
   );
 }
-
-/** Descarta o rascunho pendente (usado pelo aviso no ecrã Transações). */
-export const discardDraft = () => deleteDraft();

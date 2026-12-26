@@ -2,6 +2,7 @@ import Papa from 'papaparse';
 import type { BalanceWarning, DraftError, ImportProfile, TxType } from '../data/types';
 import { round2 } from '../domain/money';
 import { detectDateFormat, parseDateTime } from './dates';
+import { stripAccents } from '../domain/text';
 
 /* ───────────── Descodificação ───────────── */
 
@@ -53,17 +54,15 @@ export const REVOLUT_PROFILE: ImportProfile = {
 
 export const BUILTIN_PROFILES: ImportProfile[] = [REVOLUT_PROFILE];
 
-const noAccents = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
 /** Reconhece o perfil pelo cabeçalho (sem distinguir maiúsculas nem acentos). */
 export function findProfile(headers: string[], saved: ImportProfile[]): ImportProfile | null {
-  const sig = noAccents(headerSignature(headers));
-  return [...BUILTIN_PROFILES, ...saved].find((p) => noAccents(p.headerSignature) === sig) ?? null;
+  const sig = stripAccents(headerSignature(headers));
+  return [...BUILTIN_PROFILES, ...saved].find((p) => stripAccents(p.headerSignature) === sig) ?? null;
 }
 
 /** Tipo genérico (modo 'app'): português e inglês, sem distinguir maiúsculas nem acentos. */
 export function appTypeOf(raw: string): TxType | 'refund' | 'divest' | null {
-  const k = noAccents(raw).trim().toLowerCase();
+  const k = stripAccents(raw).trim().toLowerCase();
   if (!k) return null;
   // Investimentos: primeiro os resgates (dinheiro que volta da corretora), depois as contribuições.
   if (/^(resgate|desinvest|divest|venda de (acoes|etf)|investment withdrawal|levantamento de investimento)/.test(k)) return 'divest';

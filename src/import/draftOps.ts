@@ -4,6 +4,7 @@ import { categoryLabel, resolveCategoryName } from '../domain/categories';
 import { classify, typeHint } from '../domain/classify';
 import { descKey, findDescriptionRule } from '../domain/descriptionRules';
 import { normalizeMerchant } from '../domain/merchant';
+import { stripAccents } from '../domain/text';
 
 /** A linha ainda precisa de uma decisão: categoria, ou o que significa o Tipo do ficheiro. */
 export const needsCategory = (r: DraftRow): boolean =>
@@ -180,7 +181,7 @@ export interface MissingCategory {
 }
 
 const mKey = (m: { name: string; sub: string | null }) =>
-  `${m.name}|${m.sub ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+  stripAccents(`${m.name}|${m.sub ?? ''}`).toLocaleLowerCase();
 
 /** Categorias do ficheiro que ainda não existem na app (sem repetidos, por ordem de uso). */
 export function missingCategories(d: ImportDraft): MissingCategory[] {
@@ -243,7 +244,7 @@ export function unknownTypes(d: ImportDraft): { value: string; count: number }[]
 
 /** Sugestão para um tipo desconhecido (investimentos e poupanças: transferência). */
 export function guessKind(value: string): FileKind {
-  const k = value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const k = stripAccents(value).toLowerCase();
   if (/invest|bolsa|stock|crypto|cripto|etf|acoes|corretora|broker/.test(k)) return 'investment';
   if (/poupanc|saving|aplicac|deposito a prazo/.test(k)) return 'transfer';
   return 'expense';

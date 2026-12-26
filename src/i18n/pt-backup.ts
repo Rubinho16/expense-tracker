@@ -52,7 +52,6 @@ export const ptBackup = {
   'restore.err.tooNew': 'Atualiza a app antes de restaurar este backup.',
   'restore.err.data': 'Os dados do backup são inválidos.',
   'restore.err.generic': 'Não foi possível restaurar. Nada foi alterado.',
-  'menu.more': 'Mais opções',
   'x.sheetTransactions': 'Transações',
   'x.sheetSummary': 'Resumo',
   'x.sheetCategories': 'Categorias',

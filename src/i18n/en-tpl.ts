@@ -53,8 +53,6 @@ export const enTpl: Record<keyof typeof ptTpl, string> = {
   'form.type': 'Type',
   'form.categoryOptionalTransfer': 'not used for transfers and investments',
   'tx.refund': 'Refund',
-  'tx.allTypes': 'Types',
-  'tx.filterType': 'Filter by type',
   'type.investment': 'Investment',
   'x.investments': 'Investment (EUR)',
   'x.investedNet': 'Invested (contributions − withdrawals)',

@@ -2,6 +2,7 @@
  * Normalização de comerciantes: "Lidl 4521 Budapest" -> "LIDL".
  * As listas abaixo são configuráveis aqui e cobrem os casos comuns; não pretendem ser exaustivas.
  */
+import { stripAccents } from './text';
 
 /** Sufixos societários (comparados sem pontos nem vírgulas). */
 const CORPORATE = new Set([
@@ -19,10 +20,7 @@ const PLACE_SUFFIX = new Set([
 const stripDots = (s: string) => s.replace(/[.,]/g, '');
 
 export function normalizeMerchant(description: string): string {
-  const upper = description
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase();
+  const upper = stripAccents(description).toUpperCase();
 
   let tokens = upper.split(/\s+/).filter(Boolean);
 
