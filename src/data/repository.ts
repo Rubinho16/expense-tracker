@@ -157,7 +157,7 @@ async function unlinkPartners(gone: Transaction[], ts: string): Promise<Transact
   const pairIds = new Set(gone.map((t) => t.transferPairId).filter((p): p is string => !!p));
   if (!pairIds.size) return [];
   const goneIds = new Set(gone.map((t) => t.id));
-  const partners = (await db.transactions.toArray()).filter((t) => t.transferPairId && pairIds.has(t.transferPairId) && !goneIds.has(t.id));
+  const partners = (await db.transactions.where('transferPairId').anyOf([...pairIds]).toArray()).filter((t) => !goneIds.has(t.id));
   for (const p of partners) await db.transactions.put({ ...p, transferPairId: null, updatedAt: ts });
   return partners;
 }
@@ -197,7 +197,7 @@ export async function unlinkTransfer(txId: string): Promise<Transaction[]> {
   return db.transaction('rw', db.transactions, async () => {
     const tx = await db.transactions.get(txId);
     if (!tx?.transferPairId) return [];
-    const legs = (await db.transactions.toArray()).filter((t) => t.transferPairId === tx.transferPairId);
+    const legs = await db.transactions.where('transferPairId').equals(tx.transferPairId).toArray();
     const ts = nowIso();
     for (const l of legs) await db.transactions.put({ ...l, transferPairId: null, updatedAt: ts });
     return legs;
@@ -207,7 +207,7 @@ export async function unlinkTransfer(txId: string): Promise<Transaction[]> {
 /** A outra ponta de uma transferência ligada (ou undefined). */
 export async function getTransferPartner(tx: Transaction): Promise<Transaction | undefined> {
   if (!tx.transferPairId) return undefined;
-  return (await db.transactions.toArray()).find((t) => t.transferPairId === tx.transferPairId && t.id !== tx.id);
+  return (await db.transactions.where('transferPairId').equals(tx.transferPairId).toArray()).find((t) => t.id !== tx.id);
 }
 
 /**
@@ -219,8 +219,8 @@ export async function restoreTransactions(txs: Transaction[]): Promise<void> {
     const restoring = new Set(txs.map((t) => t.id));
     const counts = new Map<string, number>();
     for (const t of txs) if (t.transferPairId) counts.set(t.transferPairId, (counts.get(t.transferPairId) ?? 0) + 1);
-    if (counts.size) for (const t of await db.transactions.toArray()) {
-      if (t.transferPairId && counts.has(t.transferPairId) && !restoring.has(t.id)) counts.set(t.transferPairId, (counts.get(t.transferPairId) ?? 0) + 1);
+    if (counts.size) for (const t of await db.transactions.where('transferPairId').anyOf([...counts.keys()]).toArray()) {
+      if (!restoring.has(t.id)) counts.set(t.transferPairId as string, (counts.get(t.transferPairId as string) ?? 0) + 1);
     }
     await db.transactions.bulkPut(txs.map((t) => (t.transferPairId && (counts.get(t.transferPairId) ?? 0) < 2 ? { ...t, transferPairId: null } : t)));
   });
