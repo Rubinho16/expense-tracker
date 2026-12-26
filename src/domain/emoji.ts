@@ -2,6 +2,8 @@
  * Emoji sugerido a partir do nome da categoria (português e inglês). Lista simples e editável:
  * as entradas mais específicas vêm primeiro. Palavras com 3 letras ou menos têm de bater por inteiro.
  */
+import { stripAccents } from './text';
+
 const RULES: [string[], string][] = [
   [['compras de casa', 'supermercado', 'mercearia', 'hipermercado', 'grocer', 'mercadona', 'continente', 'pingo doce', 'lidl', 'aldi'], '🛒'],
   [['restaurante', 'restaurant', 'jantar', 'almoco', 'refeic', 'comida', 'food', 'takeaway', 'take away', 'delivery'], '🍽️'],
@@ -67,9 +69,7 @@ const RULES: [string[], string][] = [
 ];
 
 const normalize = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+  stripAccents(s)
     .toLowerCase()
     .replace(/[^a-z0-9 -]+/g, ' ')
     .replace(/\s+/g, ' ')

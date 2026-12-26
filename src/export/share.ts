@@ -6,8 +6,6 @@
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const ZIP_MIME = 'application/zip';
 
-export const pad2 = (n: number) => String(n).padStart(2, '0');
-
 export const xlsxFileName = (isoDate: string) => `expense-tracker-${isoDate}.xlsx`;
 export const backupFileName = (isoDate: string) => `expense-tracker-backup-${isoDate}.zip`;
 

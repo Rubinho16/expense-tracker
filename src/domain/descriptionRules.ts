@@ -1,10 +1,9 @@
 import type { DescriptionRule } from '../data/types';
+import { stripAccents } from './text';
 
 /** Chave de comparação: sem acentos, maiúsculas, espaços normalizados. "Xuixo  Castelló" -> "XUIXO CASTELLO". */
 export function descKey(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+  return stripAccents(text)
     .toUpperCase()
     .replace(/\s+/g, ' ')
     .trim();

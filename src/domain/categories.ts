@@ -1,5 +1,6 @@
 /** Categorias com um nível de subcategorias (Category.parentId). Funções puras. */
 import type { Category } from '../data/types';
+import { foldKey } from './text';
 
 export const isTop = (c: Category): boolean => !c.parentId;
 
@@ -31,13 +32,7 @@ export function rootId(byId: Map<string, Category>, id: string | null): string |
   return c.parentId && byId.has(c.parentId) ? c.parentId : c.id;
 }
 
-const nameKey = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLocaleLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+const nameKey = foldKey;
 
 export type NameResolution = { id: string } | { missing: { name: string; sub: string | null } } | null;
 

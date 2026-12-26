@@ -6,6 +6,7 @@
 import readExcelFile from 'read-excel-file/universal-single-thread';
 import type { ImportProfile } from '../data/types';
 import { nowIso } from '../domain/clock';
+import { foldKey, pad2 } from '../domain/text';
 import type { RawTable } from './csv';
 import { DATE_FORMATS, parseDateTime } from './dates';
 
@@ -21,19 +22,12 @@ const ALIASES: Record<ColKey, string[]> = {
   type: ['tipo', 'type'],
 };
 
-const key = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+const key = foldKey;
 
 export function isXlsx(bytes: Uint8Array, fileName: string): boolean {
   return /\.xlsx$/i.test(fileName) || (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04);
 }
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
 const isoUtc = (d: Date) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 
 /** Célula de data: Date do Excel, número de série do Excel, ou texto (dd/mm/aaaa primeiro). */

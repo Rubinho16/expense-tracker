@@ -3,9 +3,9 @@
  * contas diferentes e datas a ±2 dias. Funções puras.
  */
 import type { Account, Transaction } from '../data/types';
+import { daysApart } from './clock';
 
 export const PAIR_MAX_DAYS = 2;
-const dayDiff = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 const amountKey = (currency: string, amount: number) => `${currency}|${Math.abs(amount).toFixed(2)}`;
 
 /** Contas que entram no emparelhamento: com conta definida e que não são corretoras (os investimentos têm uma só ponta). */
@@ -36,7 +36,7 @@ export function findPairCandidates(txs: Transaction[], accounts: Account[]): Pai
     const ins = list.filter((t) => t.amount > 0);
     for (const a of outs) for (const b of ins) {
       if (a.accountId === b.accountId) continue;
-      const days = dayDiff(a.date, b.date);
+      const days = daysApart(a.date, b.date);
       if (days <= PAIR_MAX_DAYS) all.push({ a, b, days });
     }
   }
@@ -64,7 +64,7 @@ export function findPartner(
   for (const t of candidates) {
     if (taken.has(t.id) || t.accountId === accountId || t.currency !== row.currency) continue;
     if (Math.abs(t.amount + row.amount) > 0.005 || Math.sign(t.amount) === Math.sign(row.amount)) continue;
-    const days = dayDiff(t.date, row.date);
+    const days = daysApart(t.date, row.date);
     if (days <= PAIR_MAX_DAYS && days < bestDays) {
       best = t;
       bestDays = days;

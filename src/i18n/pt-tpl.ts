@@ -51,8 +51,6 @@ export const ptTpl = {
   'form.type': 'Tipo',
   'form.categoryOptionalTransfer': 'não se usa em transferências e investimentos',
   'tx.refund': 'Reembolso',
-  'tx.allTypes': 'Tipos',
-  'tx.filterType': 'Filtrar por tipo',
   'type.investment': 'Investimento',
   'x.investments': 'Investimento (EUR)',
   'x.investedNet': 'Investido (contribuições − resgates)',

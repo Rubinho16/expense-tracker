@@ -54,7 +54,6 @@ export const enBackup: Record<keyof typeof ptBackup, string> = {
   'restore.err.tooNew': 'Update the app before restoring this backup.',
   'restore.err.data': 'The backup data is invalid.',
   'restore.err.generic': 'Could not restore. Nothing was changed.',
-  'menu.more': 'More options',
   'x.sheetTransactions': 'Transactions',
   'x.sheetSummary': 'Summary',
   'x.sheetCategories': 'Categories',

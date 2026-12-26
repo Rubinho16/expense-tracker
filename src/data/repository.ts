@@ -228,7 +228,6 @@ export async function restoreTransactions(txs: Transaction[]): Promise<void> {
 /** Repõe uma transação apagada (usado pelo "Desfazer"). */
 export const restoreTransaction = (tx: Transaction) => restoreTransactions([tx]);
 
-export const findTransactionByHash = (hash: string) => db.transactions.where('importHash').equals(hash).first();
 
 /* ───────────── Categorias ───────────── */
 // Um nível de subcategorias: Category.parentId aponta para uma categoria principal (ou é null).
