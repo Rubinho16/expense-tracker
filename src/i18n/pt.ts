@@ -6,6 +6,7 @@ import { ptTpl } from './pt-tpl';
 import { ptAcc } from './pt-acc';
 import { ptList } from './pt-list';
 import { ptBal } from './pt-bal';
+import { ptAn } from './pt-an';
 
 export const pt = {
   'app.name': 'Expense Tracker',
@@ -23,8 +24,6 @@ export const pt = {
   'tx.title': 'Transações',
   'tx.empty': 'Ainda não há transações.',
   'tx.emptyHint': 'Toca no + para registar a primeira despesa.',
-  'analysis.soon': 'Em breve',
-  'analysis.soonText': 'Aqui vais ver dashboards e relatórios das tuas despesas.',
   'onboarding.title': 'Vamos criar as tuas categorias',
   'onboarding.text': 'Escolhe as que fazem sentido para ti. Podes mudar tudo mais tarde.',
   'onboarding.create': 'Criar {n} categorias',
@@ -102,6 +101,7 @@ export const pt = {
   ...ptAcc,
   ...ptList,
   ...ptBal,
+  ...ptAn,
 } as const;
 
 export type Dict = Record<keyof typeof pt, string>;

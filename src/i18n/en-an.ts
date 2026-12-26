@@ -1,0 +1,21 @@
+/** Analysis tab texts. */
+export const enAn = {
+  'an.expense': 'Expenses',
+  'an.income': 'Income',
+  'an.balance': 'Balance',
+  'an.invested': 'Invested',
+  'an.prevHint': 'Compared with {from} – {to}.',
+  'an.byCategory': 'Expenses by category',
+  'an.direct': '{name} (no subcategory)',
+  'an.seeTx': 'See transactions',
+  'an.evolution': 'Monthly trend',
+  'an.evoHint': 'Tap a month to see it in detail.',
+  'an.avg': 'Average: {amount} per month',
+  'an.investments': 'Investments',
+  'an.contributed': 'Put in: {amount}',
+  'an.withdrawn': 'Taken out: {amount}',
+  'an.empty': 'No expenses in this period.',
+  'an.emptyAll': 'There are no transactions to analyse yet.',
+  'an.fxPending': '{n} transactions with an unconfirmed exchange rate: amounts may change slightly.',
+  'an.fxPendingOne': '1 transaction with an unconfirmed exchange rate: amounts may change slightly.',
+};

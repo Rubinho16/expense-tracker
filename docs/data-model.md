@@ -195,3 +195,10 @@ Backups de versões anteriores são migrados (as tabelas que ainda não existiam
 - No próprio dia de uma conferência, só contam as transações registadas antes dela (`createdAt`).
 - Usa `amount` (o total do banco), não a parte do utilizador. Transferências, comissões e investimentos contam com o sinal real.
 - `Account.balanceReminderDays`: 7, 14, 30 ou 0 (desligado). Ausente = 7. `balanceSnoozedUntil`: "lembrar amanhã".
+
+## Análise (Módulo 2)
+Ecrã `src/ui/AnalysisScreen.tsx`; contas em `src/domain/analysis.ts` (funções puras, com testes). Só lê dados (`listTransactions`) e não grava nada.
+- Valores em EUR, sempre a parte do utilizador (`myBase`). Despesas: `−Σ myBase` das despesas (reembolsos abatem). Receitas: `Σ myBase`. Saldo: receitas − despesas. Investido: `−Σ amountBase` dos investimentos (contribuições − resgates). Transferências não contam.
+- Período: os mesmos da lista de transações, nunca para lá de hoje. Comparação com o período anterior da mesma duração: um período que começa no dia 1 compara com os mesmos meses anteriores até ao mesmo dia (este mês até dia 26 → mês passado até dia 26); os outros comparam com os dias imediatamente antes.
+- Categorias: as subcategorias somam na principal (`expensesByCategory`). Tocar numa categoria abre a lista de transações já filtrada.
+- Evolução: 12 meses até ao fim do período (despesas, receitas, saldo ou investido). Tocar num mês escolhe esse mês.
