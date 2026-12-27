@@ -103,31 +103,49 @@ export function shiftMonth(month: string, n: number): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
 }
 
-export interface MonthTotals extends Totals {
-  month: string;
-}
-
-/** Os `count` meses que acabam em `lastMonth` ("AAAA-MM"), do mais antigo para o mais recente. */
-export function monthly(txs: Transaction[], lastMonth: string, count = 12): MonthTotals[] {
-  const first = shiftMonth(lastMonth, -(count - 1));
-  const groups = new Map<string, Transaction[]>();
-  for (const t of txs) {
-    const k = ym(t.date);
-    if (k < first || k > lastMonth) continue;
-    const g = groups.get(k);
-    if (g) g.push(t);
-    else groups.set(k, [t]);
-  }
-  return Array.from({ length: count }, (_, i) => {
-    const month = shiftMonth(first, i);
-    return { month, ...totals(groups.get(month) ?? []) };
-  });
-}
-
 /** Primeiro e último dia de um mês "AAAA-MM". */
 export function monthRange(month: string): DateRange {
   const [y, m] = month.split('-').map(Number);
   return { from: `${month}-01`, to: `${month}-${pad2(daysInMonth(y, m))}` };
+}
+
+/* ───────────── Evolução: pontos do gráfico (dias ou meses) ───────────── */
+
+export type Step = 'day' | 'month';
+export const STEPS: Step[] = ['day', 'month'];
+/** Limite de segurança: um intervalo enorme em dias não bloqueia o ecrã. */
+const MAX_POINTS = 1500;
+
+export interface Bucket extends Totals {
+  /** "AAAA-MM-DD" (dias) ou "AAAA-MM" (meses). */
+  key: string;
+  /** Depois de hoje: ainda sem dados (as barras ficam vazias e as linhas param em hoje). */
+  future: boolean;
+}
+
+/** Um ponto por dia ou por mês entre as duas datas (inclusive), com os totais de cada um. */
+export function buckets(txs: Transaction[], r: DateRange, step: Step, today: ISODate): Bucket[] {
+  if (r.from > r.to) return [];
+  const keyOf = (iso: string) => (step === 'day' ? iso : ym(iso));
+  const groups = new Map<string, Transaction[]>();
+  for (const t of txs) {
+    if (!inRange(t, r)) continue;
+    const k = keyOf(t.date);
+    const g = groups.get(k);
+    if (g) g.push(t);
+    else groups.set(k, [t]);
+  }
+  const keys: string[] = [];
+  if (step === 'day') for (let d = r.from; d <= r.to && keys.length < MAX_POINTS; d = addDays(d, 1)) keys.push(d);
+  else for (let m = ym(r.from); m <= ym(r.to) && keys.length < MAX_POINTS; m = shiftMonth(m, 1)) keys.push(m);
+  const now = keyOf(today);
+  return keys.map((key) => ({ key, future: key > now, ...totals(groups.get(key) ?? []) }));
+}
+
+/** Soma acumulada: [10, 0, 5] -> [10, 10, 15]. */
+export function cumulative(values: number[]): number[] {
+  let s = 0;
+  return values.map((v) => (s = round2(s + v)));
 }
 
 /* ───────────── Período da Análise: ano, mês ou datas ───────────── */
@@ -144,9 +162,13 @@ export interface AnalysisPeriod {
   /** Datas à escolha (kind = 'custom'; vazio = sem limite). */
   from: string;
   to: string;
+  /** Pontos do gráfico com Datas: dias ou meses (Ano mostra sempre meses e Mês sempre dias). */
+  step: Step;
 }
 
-export const defaultPeriod = (today: ISODate): AnalysisPeriod => ({ kind: 'month', year: Number(today.slice(0, 4)), month: today.slice(0, 7), from: '', to: '' });
+export const defaultPeriod = (today: ISODate): AnalysisPeriod => ({
+  kind: 'month', year: Number(today.slice(0, 4)), month: today.slice(0, 7), from: '', to: '', step: 'day',
+});
 
 /** Limites do período escolhido (antes de cortar em hoje). null = sem limites. */
 export function periodBounds(p: AnalysisPeriod): { from: string; to: string } | null {
@@ -163,6 +185,21 @@ export function stepPeriod(p: AnalysisPeriod, n: number): AnalysisPeriod {
     return { ...p, month, year: Number(month.slice(0, 4)) };
   }
   return p;
+}
+
+/** Pontos do gráfico: Ano em meses, Mês em dias, Datas à escolha. */
+export const chartStep = (p: AnalysisPeriod): Step => (p.kind === 'year' ? 'month' : p.kind === 'month' ? 'day' : p.step);
+
+/**
+ * Datas do gráfico. Ano e Mês: o período inteiro (o que falta até ao fim fica vazio).
+ * Datas: o escolhido, até hoje; sem data inicial, começa na primeira transação (`firstDate`).
+ */
+export function chartRange(p: AnalysisPeriod, today: ISODate, firstDate: ISODate | null): DateRange {
+  if (p.kind !== 'custom') return periodBounds(p) as DateRange;
+  const start = firstDate && firstDate < today ? firstDate : today;
+  const r = effectiveRange(periodBounds(p), today);
+  if (!r) return { from: start, to: today };
+  return { from: r.from === OPEN_START ? start : r.from, to: r.to };
 }
 
 /** Só se avança até ao ano ou mês de hoje. */
