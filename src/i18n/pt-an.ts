@@ -1,5 +1,10 @@
 /** Textos do separador Análise. */
 export const ptAn = {
+  'an.kind.year': 'Ano',
+  'an.kind.month': 'Mês',
+  'an.kind.custom': 'Datas',
+  'an.prev': 'Anterior',
+  'an.next': 'Seguinte',
   'an.expense': 'Despesas',
   'an.income': 'Receitas',
   'an.balance': 'Saldo',

@@ -462,8 +462,9 @@ input[type='search'], input[type='date'] {
 .acc-row-bal > .bal-status.warn { margin-left: 0; }
 
 /* ───────────── Análise ───────────── */
-.an-periods { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 8px; padding: 0 16px 4px; scrollbar-width: none; }
-.an-periods .fchip { flex: none; }
+.an-periods { margin-bottom: 4px; }
+.an-step { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.an-step strong { flex: 1; text-align: center; }
 .an-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
 .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kpi strong { font-size: 1.05rem; overflow-wrap: anywhere; }
