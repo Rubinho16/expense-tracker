@@ -217,15 +217,16 @@ function subName(byId: Map<string, Category>, id: string): string {
   return c ? `${c.icon} ${c.name}` : '—';
 }
 
-/** Os três números grandes: arredondados para caber numa linha (o valor exato fica no title). */
+/** Os três números grandes: arredondados para caber numa linha. Um toque mostra o valor exato; outro toque volta. */
 function Kpis(props: { cur: Totals; prev: Totals | undefined; money: (n: number) => string; lang: string }) {
   const { cur, prev, money, lang } = props;
+  const [exact, setExact] = useState(false);
   const item = (key: Series, upIsGood: boolean) => (
-    <div class="kpi">
+    <button type="button" class="kpi" aria-pressed={exact} aria-label={`${t(`an.${key}` as Key)}: ${money(cur[key])}`} onClick={() => setExact(!exact)}>
       <span class="muted small-text">{t(`an.${key}` as Key)}</span>
-      <strong class={key === 'balance' && cur.balance < 0 ? 'neg' : ''} title={money(cur[key])}>{formatMoney(cur[key], 'EUR', lang, true)}</strong>
+      <strong class={key === 'balance' && cur.balance < 0 ? 'neg' : ''}>{exact ? money(cur[key]) : formatMoney(cur[key], 'EUR', lang, true)}</strong>
       <Delta cur={cur[key]} prev={prev?.[key]} upIsGood={upIsGood} />
-    </div>
+    </button>
   );
   return (
     <section class="an-kpis">

@@ -466,8 +466,12 @@ input[type='search'], input[type='date'] {
 .an-step { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .an-step strong { flex: 1; text-align: center; }
 .an-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
-.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kpi {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
 .kpi strong { font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi[aria-pressed='true'] strong { font-size: .9rem; }
 .neg { color: var(--danger); }
 .delta { font-size: .8rem; color: var(--muted); white-space: nowrap; }
 .delta.good { color: var(--success); }
