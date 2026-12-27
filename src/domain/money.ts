@@ -19,11 +19,23 @@ export function parseAmount(input: string): number | null {
   return Number.isFinite(n) ? round2(n) : null;
 }
 
-export function formatMoney(amount: number, currency: string, locale: string): string {
+/** Valor a partir do qual o formato curto passa a "12,3 mil €". */
+const COMPACT_FROM = 10_000;
+
+/**
+ * Montante com moeda. `short`: arredondado para caber num espaço pequeno
+ * (sem cêntimos até 9 999; a partir daí "12,3 mil €" / "€12.3K").
+ */
+export function formatMoney(amount: number, currency: string, locale: string, short = false): string {
+  const opts: Intl.NumberFormatOptions = !short
+    ? { style: 'currency', currency }
+    : Math.abs(amount) < COMPACT_FROM
+      ? { style: 'currency', currency, maximumFractionDigits: 0 }
+      : { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 };
   try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount);
+    return new Intl.NumberFormat(locale, opts).format(amount);
   } catch {
-    return `${amount.toFixed(2)} ${currency}`;
+    return `${amount.toFixed(short ? 0 : 2)} ${currency}`;
   }
 }
 

@@ -467,7 +467,7 @@ input[type='search'], input[type='date'] {
 .an-step strong { flex: 1; text-align: center; }
 .an-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
 .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.kpi strong { font-size: 1.05rem; overflow-wrap: anywhere; }
+.kpi strong { font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .neg { color: var(--danger); }
 .delta { font-size: .8rem; color: var(--muted); white-space: nowrap; }
 .delta.good { color: var(--success); }
