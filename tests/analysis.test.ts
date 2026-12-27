@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Category, Transaction, TxType } from '../src/data/types';
 import {
-  buckets, canStepForward, change, chartRange, chartStep, cumulative, defaultPeriod, effectiveRange, expensesByCategory, inRange, monthRange,
-  OPEN_START, periodBounds, previousRange, shiftMonth, stepPeriod, totals,
+  canStepForward, change, defaultPeriod, effectiveRange, expensesByCategory, inRange, monthRange, monthly, OPEN_START, periodBounds, previousRange,
+  shiftMonth, stepPeriod, totals,
 } from '../src/domain/analysis';
 
 let n = 0;
@@ -53,6 +53,13 @@ describe('meses', () => {
     expect(shiftMonth('2026-11', 3)).toBe('2027-02');
     expect(monthRange('2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
   });
+  it('monthly: 12 meses, do mais antigo ao mais recente, incluindo meses vazios', () => {
+    const r = monthly([tx('expense', -10, { date: '2026-12-01' }), tx('expense', -5, { date: '2026-01-31' }), tx('expense', -99, { date: '2025-12-31' })], '2026-12');
+    expect(r.length).toBe(12);
+    expect(r[0]).toMatchObject({ month: '2026-01', expense: 5 });
+    expect(r[11]).toMatchObject({ month: '2026-12', expense: 10 });
+    expect(r[5].expense).toBe(0);
+  });
 });
 
 describe('período e período anterior', () => {
@@ -85,7 +92,7 @@ describe('período da Análise (ano, mês, datas)', () => {
   const today = '2026-12-27';
   const p = defaultPeriod(today);
   it('por omissão: o mês de hoje', () => {
-    expect(p).toEqual({ kind: 'month', year: 2026, month: '2026-12', from: '', to: '', step: 'day' });
+    expect(p).toEqual({ kind: 'month', year: 2026, month: '2026-12', from: '', to: '' });
     expect(effectiveRange(periodBounds(p), today)).toEqual({ from: '2026-12-01', to: '2026-12-27' });
   });
   it('limites de ano, mês e datas', () => {
@@ -106,33 +113,5 @@ describe('período da Análise (ano, mês, datas)', () => {
   it('comparação: ano a decorrer com o ano anterior até ao mesmo dia', () => {
     const r = effectiveRange(periodBounds({ ...p, kind: 'year' }), today)!;
     expect(previousRange(r)).toEqual({ from: '2025-01-01', to: '2025-12-27' });
-  });
-});
-
-describe('evolução: pontos do gráfico', () => {
-  const today = '2026-12-27';
-  const p = defaultPeriod(today);
-  it('Ano: 12 meses', () => {
-    const y = { ...p, kind: 'year' as const };
-    expect(chartStep(y)).toBe('month');
-    const b = buckets([tx('expense', -10, { date: '2026-03-05' }), tx('income', 100, { date: '2026-03-20' })], chartRange(y, today, null), 'month', today);
-    expect(b.length).toBe(12);
-    expect(b[2]).toMatchObject({ key: '2026-03', expense: 10, income: 100, balance: 90, future: false });
-    expect(b[11]).toMatchObject({ key: '2026-12', future: false });
-  });
-  it('Mês: um ponto por dia; depois de hoje são futuros; acumulado', () => {
-    expect(chartStep(p)).toBe('day');
-    const b = buckets([tx('expense', -10, { date: '2026-12-01' }), tx('expense', -5, { date: '2026-12-03' })], chartRange(p, today, null), 'day', today);
-    expect(b.length).toBe(31);
-    expect([b[26].future, b[27].future]).toEqual([false, true]);
-    expect(cumulative(b.map((x) => x.expense)).slice(0, 4)).toEqual([10, 10, 15, 15]);
-  });
-  it('Datas: dias ou meses; sem data inicial começa na primeira transação', () => {
-    const c = { ...p, kind: 'custom' as const, from: '', to: '2026-02-10', step: 'month' as const };
-    expect(chartStep(c)).toBe('month');
-    const r = chartRange(c, today, '2025-11-15');
-    expect(r).toEqual({ from: '2025-11-15', to: '2026-02-10' });
-    expect(buckets([], r, 'month', today).map((x) => x.key)).toEqual(['2025-11', '2025-12', '2026-01', '2026-02']);
-    expect(chartRange({ ...c, to: '' }, today, null)).toEqual({ from: today, to: today });
   });
 });
