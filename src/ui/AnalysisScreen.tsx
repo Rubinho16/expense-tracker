@@ -7,8 +7,8 @@ import { getLanguage, t, tn, type Key } from '../i18n';
 import type { Category, Transaction } from '../data/types';
 import { listTransactions } from '../data/repository';
 import {
-  canStepForward, change, defaultPeriod, effectiveRange, expensesByCategory, inRange, monthly, OPEN_START, PERIOD_KINDS, periodBounds, previousRange,
-  stepPeriod, totals, type AnalysisPeriod, type MonthTotals, type Totals,
+  buckets, canStepForward, change, chartRange, chartStep, cumulative, defaultPeriod, effectiveRange, expensesByCategory, inRange, OPEN_START,
+  PERIOD_KINDS, periodBounds, previousRange, STEPS, stepPeriod, totals, type AnalysisPeriod, type Bucket, type Step, type Totals,
 } from '../domain/analysis';
 import { todayIso } from '../domain/clock';
 import { formatMoney } from '../domain/money';
@@ -17,6 +17,8 @@ import { EMPTY_FILTERS, NONE, saveFilters, type TxFilters } from './txFilters';
 
 type Series = 'expense' | 'income' | 'balance' | 'invested';
 const SERIES: Series[] = ['expense', 'income', 'balance', 'invested'];
+type View = 'bars' | 'lines';
+const VIEWS: View[] = ['bars', 'lines'];
 
 const KEY = 'analysis-period';
 /** O período fica guardado na sessão (sair do separador e voltar não o perde). */
@@ -46,6 +48,7 @@ export function AnalysisScreen() {
   const [all, setAll] = useState<Transaction[] | null>(null);
   const [p, setP] = useState<AnalysisPeriod>(loadPeriod);
   const [series, setSeries] = useState<Series>('expense');
+  const [view, setView] = useState<View>('bars');
   const [open, setOpen] = useState<string | null>(null);
   const lang = getLanguage();
   const money = (n: number) => formatMoney(n, 'EUR', lang);
@@ -81,11 +84,11 @@ export function AnalysisScreen() {
       prevTotals: prev ? totals(prev) : undefined,
       cats: expensesByCategory(cur, categories),
       prevCats: prev ? prevCats : null,
-      months: monthly(txs, (range?.to ?? today).slice(0, 7), 12),
+      buckets: buckets(txs, chartRange(p, today, txs.reduce<string | null>((m, t) => (!m || t.date < m ? t.date : m), null)), chartStep(p), today),
       hasInvestments: txs.some((t) => t.type === 'investment'),
       fxPending: cur.filter((t) => t.fxPending).length,
     };
-  }, [all, range?.from, range?.to, prevRange?.from, prevRange?.to, categories, today]);
+  }, [all, p, range?.from, range?.to, prevRange?.from, prevRange?.to, categories, today]);
 
   if (!all) return <main class="screen"><p class="muted">{t('common.loading')}</p></main>;
 
@@ -185,14 +188,33 @@ export function AnalysisScreen() {
           <section class="card">
             <h2>{t('an.evolution')}</h2>
             <div class="fchips" role="group" aria-label={t('an.evolution')}>
-              {SERIES.filter((s) => s !== 'invested' || data.hasInvestments).map((s) => (
-                <button key={s} type="button" class={'fchip' + (series === s ? ' on' : '')} aria-pressed={series === s} onClick={() => setSeries(s)}>
-                  {t(`an.${s}` as Key)}
+              {VIEWS.map((v) => (
+                <button key={v} type="button" class={'fchip' + (view === v ? ' on' : '')} aria-pressed={view === v} onClick={() => setView(v)}>
+                  {t(`an.view.${v}` as Key)}
                 </button>
               ))}
+              {p.kind === 'custom' && <span class="an-sep" aria-hidden="true" />}
+              {p.kind === 'custom' &&
+                STEPS.map((s) => (
+                  <button key={s} type="button" class={'fchip' + (p.step === s ? ' on' : '')} aria-pressed={p.step === s} onClick={() => setP({ ...p, step: s })}>
+                    {t(`an.step.${s}` as Key)}
+                  </button>
+                ))}
             </div>
-            <MonthChart months={data.months} series={series} range={range} money={money} lang={lang} onPick={pickMonth} />
-            <p class="muted small-text">{t('an.evoHint')}</p>
+            {view === 'bars' ? (
+              <>
+                <div class="fchips" role="group" aria-label={t('an.evolution')}>
+                  {SERIES.filter((s) => s !== 'invested' || data.hasInvestments).map((s) => (
+                    <button key={s} type="button" class={'fchip' + (series === s ? ' on' : '')} aria-pressed={series === s} onClick={() => setSeries(s)}>
+                      {t(`an.${s}` as Key)}
+                    </button>
+                  ))}
+                </div>
+                <BarChart buckets={data.buckets} step={chartStep(p)} series={series} money={money} lang={lang} onPickMonth={pickMonth} />
+              </>
+            ) : (
+              <LineChart buckets={data.buckets} step={chartStep(p)} totals={data.totals} money={money} lang={lang} />
+            )}
           </section>
 
           {data.hasInvestments && (
@@ -237,36 +259,110 @@ function Kpis(props: { cur: Totals; prev: Totals | undefined; money: (n: number)
   );
 }
 
-function MonthChart(props: {
-  months: MonthTotals[];
+/** Rótulo curto de um ponto ("mar" ou "27") e título completo ("mar 2026" ou "27 dez"). */
+function bucketLabel(b: Bucket, step: Step, lang: string, full = false): string {
+  const [y, m, d] = b.key.split('-').map(Number);
+  if (step === 'day') {
+    return full ? new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(new Date(y, m - 1, d)).replace('.', '') : String(d);
+  }
+  const s = new Intl.DateTimeFormat(lang, { month: 'short' }).format(new Date(y, m - 1, 1)).replace('.', '');
+  return full ? `${s} ${y}` : s;
+}
+/** Com muitos pontos, mostra só alguns rótulos (cerca de 8). */
+const labelEvery = (n: number) => Math.max(1, Math.ceil(n / 8));
+
+function BarChart(props: {
+  buckets: Bucket[];
+  step: Step;
   series: Series;
-  range: { from: string; to: string } | null;
   money: (n: number) => string;
   lang: string;
-  onPick: (month: string) => void;
+  onPickMonth: (month: string) => void;
 }) {
-  const values = props.months.map((m) => m[props.series]);
+  const { buckets: bs, step } = props;
+  const values = bs.map((b) => b[props.series]);
   const max = Math.max(...values.map(Math.abs), 0.01);
-  const nonZero = values.filter((v) => v !== 0);
-  const avg = nonZero.length ? nonZero.reduce((s, v) => s + v, 0) / nonZero.length : 0;
-  const fmt = new Intl.DateTimeFormat(props.lang, { month: 'short' });
-  const inPeriod = (m: string) => !props.range || (m >= props.range.from.slice(0, 7) && m <= props.range.to.slice(0, 7));
+  const past = bs.filter((b) => !b.future).map((b) => b[props.series]).filter((v) => v !== 0);
+  const avg = past.length ? past.reduce((s, v) => s + v, 0) / past.length : 0;
+  const every = labelEvery(bs.length);
   return (
     <>
-      <div class="an-chart">
-        {props.months.map((m, i) => {
+      <div class={'an-chart' + (bs.length > 16 ? ' dense' : '')}>
+        {bs.map((b, i) => {
           const v = values[i];
-          const [y, mo] = m.month.split('-').map(Number);
-          const label = fmt.format(new Date(y, mo - 1, 1)).replace('.', '');
+          const pick = step === 'month' ? () => props.onPickMonth(b.key) : undefined;
           return (
-            <button key={m.month} class={'an-col' + (inPeriod(m.month) ? ' in' : '')} title={`${label} ${y}: ${props.money(v)}`} aria-label={`${label} ${y}: ${props.money(v)}`} onClick={() => props.onPick(m.month)}>
+            <button key={b.key} type="button" class={'an-col' + (b.future ? ' future' : '')} aria-label={`${bucketLabel(b, step, props.lang, true)}: ${props.money(v)}`} disabled={!pick} onClick={pick}>
               <span class="an-col-bar"><span class={v < 0 ? 'neg' : ''} style={{ height: `${(Math.abs(v) / max) * 100}%` }} /></span>
-              <span class="an-col-label">{label}</span>
+              <span class="an-col-label">{i % every === 0 ? bucketLabel(b, step, props.lang) : ''}</span>
             </button>
           );
         })}
       </div>
-      {nonZero.length > 0 && <p class="small-text">{t('an.avg', { amount: props.money(avg) })}</p>}
+      {past.length > 0 && <p class="small-text">{t(step === 'month' ? 'an.avg' : 'an.avgDay', { amount: props.money(avg) })}</p>}
+      {step === 'month' && <p class="muted small-text">{t('an.evoHint')}</p>}
+    </>
+  );
+}
+
+const LINES: { key: 'income' | 'expense' | 'balance'; color: string }[] = [
+  { key: 'income', color: 'var(--success)' },
+  { key: 'expense', color: 'var(--danger)' },
+  { key: 'balance', color: 'var(--primary)' },
+];
+const W = 300;
+const H = 150;
+
+/** Receitas, despesas e poupança. Em dias, as linhas são acumuladas desde o início. Um toque mostra os valores desse ponto. */
+function LineChart(props: { buckets: Bucket[]; step: Step; totals: Totals; money: (n: number) => string; lang: string }) {
+  const { buckets: bs, step } = props;
+  const [sel, setSel] = useState<number | null>(null);
+  const shown = bs.filter((b) => !b.future);
+  const acc = step === 'day';
+  const lines = LINES.map((l) => {
+    const raw = shown.map((b) => b[l.key]);
+    return { ...l, vals: acc ? cumulative(raw) : raw };
+  });
+  const flat = lines.flatMap((l) => l.vals);
+  const hi = Math.max(...flat, 0);
+  const lo = Math.min(...flat, 0);
+  const span = hi - lo || 1;
+  const n = bs.length;
+  const x = (i: number) => (n > 1 ? (i / (n - 1)) * W : W / 2);
+  const y = (v: number) => H - ((v - lo) / span) * H;
+  const s = sel !== null && sel < shown.length ? sel : null;
+  const pick = (e: MouseEvent) => {
+    if (!shown.length) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const i = Math.round(((e.clientX - r.left) / r.width) * (n - 1));
+    setSel(Math.min(Math.max(i, 0), shown.length - 1));
+  };
+  return (
+    <>
+      <div class="an-lines" onClick={pick}>
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+          <line class="zero" x1="0" x2={W} y1={y(0)} y2={y(0)} />
+          {lines.map((l) => (
+            <polyline key={l.key} points={l.vals.map((v, i) => `${x(i)},${y(v)}`).join(' ')} stroke={l.color} />
+          ))}
+          {s !== null && <line class="sel" x1={x(s)} x2={x(s)} y1="0" y2={H} />}
+        </svg>
+      </div>
+      {n > 0 && (
+        <div class="an-axis muted small-text">
+          <span>{bucketLabel(bs[0], step, props.lang, true)}</span>
+          <span>{bucketLabel(bs[n - 1], step, props.lang, true)}</span>
+        </div>
+      )}
+      <p class="an-legend small-text">
+        {lines.map((l) => (
+          <span key={l.key}>
+            <i style={{ background: l.color }} />
+            {t(`an.${l.key}` as Key)} {props.money(s !== null ? l.vals[s] : props.totals[l.key])}
+          </span>
+        ))}
+      </p>
+      <p class="muted small-text">{s !== null ? bucketLabel(shown[s], step, props.lang, true) : t(acc ? 'an.linesHintDay' : 'an.linesHint')}</p>
     </>
   );
 }

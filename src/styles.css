@@ -496,8 +496,18 @@ input[type='search'], input[type='date'] {
 .an-chart { display: flex; align-items: stretch; gap: 4px; height: 160px; margin: 12px 0 4px; }
 .an-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
 .an-col-bar { flex: 1; display: flex; align-items: flex-end; }
-.an-col-bar span { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--primary) 35%, transparent); }
-.an-col.in .an-col-bar span { background: var(--primary); }
-.an-col-bar span.neg { background: color-mix(in srgb, var(--danger) 45%, transparent); }
-.an-col.in .an-col-bar span.neg { background: var(--danger); }
+.an-chart.dense { gap: 1px; }
+.an-col:disabled { cursor: default; color: inherit; }
+.an-col-bar span { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--primary); }
+.an-col-bar span.neg { background: var(--danger); }
+.an-col.future .an-col-bar span { background: var(--border); }
+.an-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; }
+.an-lines { margin: 12px 0 4px; cursor: pointer; }
+.an-lines svg { display: block; width: 100%; height: 150px; overflow: visible; }
+.an-lines polyline { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.an-lines .zero { stroke: var(--border); vector-effect: non-scaling-stroke; }
+.an-lines .sel { stroke: var(--muted); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.an-axis { display: flex; justify-content: space-between; }
+.an-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 4px; }
+.an-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
 .an-col-label { font-size: .7rem; color: var(--muted); text-align: center; overflow: hidden; }
