@@ -103,6 +103,7 @@ export function AnalysisScreen() {
   );
 
   if (!all) return <main class="screen"><p class="muted">{t('common.loading')}</p></main>;
+  const ctx: ChartCtx = { buckets: data.buckets, step, money, lang };
 
   const openTransactions = (cats: string[]) => {
     const from = range && range.from !== OPEN_START ? range.from : '';
@@ -128,13 +129,14 @@ export function AnalysisScreen() {
           </button>
         ))}
       </div>
-      {p.kind !== 'custom' ? (
+      {(p.kind === 'year' || p.kind === 'month') && (
         <div class="an-step">
           <button class="icon-btn" aria-label={t('an.prev')} onClick={() => setP(stepPeriod(p, -1))}>◀</button>
           <strong>{periodLabel()}</strong>
           <button class="icon-btn" aria-label={t('an.next')} disabled={!canStepForward(p, today)} onClick={() => setP(stepPeriod(p, 1))}>▶</button>
         </div>
-      ) : (
+      )}
+      {p.kind === 'custom' && (
         <div class="fdates">
           <label>
             {t('tx.periodFrom')}
@@ -144,6 +146,15 @@ export function AnalysisScreen() {
             {t('tx.periodTo')}
             <input type="date" value={p.to} min={p.from || undefined} onInput={(e) => setP({ ...p, to: e.currentTarget.value })} />
           </label>
+        </div>
+      )}
+      {p.kind === 'custom' && (
+        <div class="fchips" role="group" aria-label={t('an.pickStep')}>
+          {STEPS.map((s) => (
+            <button key={s} type="button" class={'fchip' + (p.step === s ? ' on' : '')} aria-pressed={p.step === s} onClick={() => setP({ ...p, step: s })}>
+              {t(`an.step.${s}` as Key)}
+            </button>
+          ))}
         </div>
       )}
       {prevRange && <p class="muted small-text">{t('an.prevHint', { from: day(prevRange.from), to: day(prevRange.to) })}</p>}
@@ -196,25 +207,9 @@ export function AnalysisScreen() {
             )}
           </section>
 
-          <Evolution
-            buckets={data.buckets}
-            step={step}
-            netWorth={netWorth}
-            hasInvestments={data.hasInvestments}
-            money={money}
-            lang={lang}
-            controls={
-              p.kind === 'custom' && (
-                <div class="fchips an-steps" role="group" aria-label={t('an.pickStep')}>
-                  {STEPS.map((s) => (
-                    <button key={s} type="button" class={'fchip' + (p.step === s ? ' on' : '')} aria-pressed={p.step === s} onClick={() => setP({ ...p, step: s })}>
-                      {t(`an.step.${s}` as Key)}
-                    </button>
-                  ))}
-                </div>
-              )
-            }
-          />
+          <BarsCard {...ctx} hasInvestments={data.hasInvestments} />
+          <TrioCard {...ctx} />
+          {netWorth && <NetWorthCard {...ctx} netWorth={netWorth} />}
 
           {data.hasInvestments && (
             <section class="card">
@@ -287,8 +282,6 @@ function BigMoney(props: { value: number; lang: string }) {
   return cut < 0 ? <>{join(parts)}</> : <>{join(parts.slice(0, cut))}<small>{join(parts.slice(cut))}</small></>;
 }
 
-type ChartMode = Series | 'trio' | 'networth';
-const isBarMode = (m: ChartMode): m is Series => m !== 'trio' && m !== 'networth';
 /** Linhas de receitas, despesas e poupança: cores para daltonismo e traços diferentes (não dependem só da cor). */
 const TRIO: { key: 'income' | 'expense' | 'balance'; cls: string }[] = [
   { key: 'income', cls: 'ln-income' },
@@ -296,115 +289,143 @@ const TRIO: { key: 'income' | 'expense' | 'balance'; cls: string }[] = [
   { key: 'balance', cls: 'ln-balance' },
 ];
 
-/**
- * Cartão da evolução: escolhe-se o gráfico no ▾ (barras de despesas, receitas, poupança ou investido; linhas de
- * receitas, despesas e poupança; património). O número grande mostra o ponto escolhido. Nas barras a escolha fica
- * ao largar o dedo; nas linhas volta a hoje.
- */
-function Evolution(props: {
+interface ChartCtx {
   buckets: Bucket[];
   step: Step;
-  netWorth: NetWorth | null;
-  hasInvestments: boolean;
   money: (n: number) => string;
   lang: string;
-  controls: ComponentChildren;
-}) {
-  const { buckets: bs, step, lang, money, netWorth } = props;
-  const [mode, setMode] = useState<ChartMode>('expense');
+}
+
+/**
+ * Ponto escolhido com o dedo e rótulos das datas. `keep`: o ponto fica escolhido ao largar (barras);
+ * senão volta ao último ponto com dados (linhas). Muda de período ou de série (`reset`): volta ao último ponto.
+ */
+function usePick(ctx: ChartCtx, keep: boolean, reset?: unknown) {
   const [sel, setSel] = useState<number | null>(null);
   const [active, setActive] = useState(false);
   useEffect(() => {
     setSel(null);
     setActive(false);
-  }, [bs, mode]);
-
-  const bars = isBarMode(mode);
-  const last = lastIndex(bs.map((b) => (b.future ? null : 0)));
-  const idx = Math.max(0, Math.min(sel ?? last, last));
-  const label = (i: number, f: LabelFmt) => pointLabel(bs[i].key, step, lang, f);
-  const ends: [string, string] = bs.length ? [label(0, 'mid'), label(bs.length - 1, 'mid')] : ['', ''];
-  const unit = t(`an.unit.${step}` as Key);
-  const short = (n: number) => formatMoney(n, 'EUR', lang, true);
-  const plain = (n: number) =>
-    new Intl.NumberFormat(lang, Math.abs(n) < 10_000 ? { maximumFractionDigits: 0, useGrouping: false } : { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-  const onScrub = (i: number | null) => {
-    if (i !== null) {
-      setActive(true);
-      setSel(i);
-      return;
-    }
-    setActive(false);
-    if (!bars) setSel(null);
+  }, [ctx.buckets, reset]);
+  const last = lastIndex(ctx.buckets.map((b) => (b.future ? null : 0)));
+  const label = (i: number, f: LabelFmt) => pointLabel(ctx.buckets[i].key, ctx.step, ctx.lang, f);
+  const n = ctx.buckets.length;
+  return {
+    idx: Math.max(0, Math.min(sel ?? last, last)),
+    last,
+    active,
+    label,
+    ends: (n ? [label(0, 'mid'), label(n - 1, 'mid')] : ['', '']) as [string, string],
+    unit: t(`an.unit.${ctx.step}` as Key),
+    short: (v: number) => formatMoney(v, 'EUR', ctx.lang, true),
+    onScrub: (i: number | null) => {
+      setActive(i !== null);
+      if (i !== null) setSel(i);
+      else if (!keep) setSel(null);
+    },
   };
-  const noNetWorth = mode === 'networth' && (!netWorth || lastIndex(netWorth.values) < 0);
+}
 
-  let big: number | null = null;
-  let caption = '';
-  let hint = '';
-  let chart: ComponentChildren = null;
-  if (last < 0) chart = <p class="muted">{t('an.empty')}</p>;
-  else if (isBarMode(mode)) {
-    const m = mode;
-    const points = bs.map((b, i) => ({ label: label(i, 'short'), value: b.future ? null : b[m] }));
-    big = points[idx].value;
-    caption = label(idx, 'long');
-    hint = t('an.hintBars', { unit });
-    chart = <BarChart points={points} sel={idx} short={short} plain={plain} onScrub={onScrub} />;
-  } else if (mode === 'trio') {
-    const lines: ChartLine[] = TRIO.map((l) => {
-      const raw = bs.map((b) => b[l.key]);
-      const vals = step === 'day' ? cumulative(raw) : raw;
-      return { key: l.key, cls: l.cls, label: t(`an.${l.key}` as Key), values: vals.map((v, i) => (bs[i].future ? null : v)) };
-    });
-    big = lines[2].values[idx];
-    caption = t(step === 'day' ? 'an.trioUntil' : 'an.trioIn', { date: label(idx, 'long') });
-    hint = step === 'day' ? t('an.hintTrioDay') : t('an.hintLines', { unit });
-    chart = <LineChart lines={lines} sel={idx} active={active} legend ends={ends} short={short} onScrub={onScrub} />;
-  } else if (netWorth && !noNetWorth) {
-    const v = netWorth.values;
-    big = v[idx];
-    const diff = (v[idx] ?? 0) - (v[0] ?? 0);
-    caption = `${t('an.nwChange', { amount: (diff > 0 ? '+' : '') + money(diff), date: label(0, 'mid') })} · ${label(idx, 'long')}`;
-    hint = t('an.nwHint', { unit });
-    chart = <LineChart lines={[{ key: 'nw', cls: 'ln-nw', label: t('an.networth'), values: v }]} sel={idx} active={active} area ends={ends} short={short} onScrub={onScrub} />;
-  }
-
+/** Cartão de um gráfico: título (ou ▾), número grande do ponto escolhido, data, gráfico e dica. */
+function ChartCard(props: { head: ComponentChildren; big?: number | null; caption?: string; hint?: string; lang: string; children: ComponentChildren }) {
   return (
     <section class="card">
-      <div class="an-head">
-        <label class="an-pick">
-          <select aria-label={t('an.pickChart')} value={mode} onChange={(e) => setMode(e.currentTarget.value as ChartMode)}>
-            <optgroup label={t('an.groupBars')}>
-              {SERIES.filter((s) => s !== 'invested' || props.hasInvestments).map((s) => (
-                <option key={s} value={s}>{t(`an.${s}` as Key)}</option>
-              ))}
-            </optgroup>
-            <optgroup label={t('an.groupLines')}>
-              <option value="trio">{t('an.trio')}</option>
-              {netWorth && <option value="networth">{t('an.networth')}</option>}
-            </optgroup>
-          </select>
-        </label>
-        {props.controls}
-      </div>
-      {big !== null && <p class="an-bignum"><BigMoney value={big} lang={lang} /></p>}
-      {caption && <p class="an-caption muted small-text">{caption}</p>}
-      {noNetWorth ? (
+      <div class="an-head">{props.head}</div>
+      {props.big != null && <p class="an-bignum"><BigMoney value={props.big} lang={props.lang} /></p>}
+      {props.caption && <p class="an-caption muted small-text">{props.caption}</p>}
+      {props.children}
+      {props.hint && <p class="muted small-text">{props.hint}</p>}
+    </section>
+  );
+}
+
+const emptyCard = (head: ComponentChildren, lang: string) => (
+  <ChartCard head={head} lang={lang}>
+    <p class="muted">{t('an.empty')}</p>
+  </ChartCard>
+);
+
+/** Barras de despesas, receitas, poupança ou investido (escolhe-se no ▾). Até 12 barras, todas mostram o valor. */
+function BarsCard(props: ChartCtx & { hasInvestments: boolean }) {
+  const [series, setSeries] = useState<Series>('expense');
+  const pk = usePick(props, true, series);
+  const head = (
+    <label class="an-pick">
+      <select aria-label={t('an.pickChart')} value={series} onChange={(e) => setSeries(e.currentTarget.value as Series)}>
+        {SERIES.filter((s) => s !== 'invested' || props.hasInvestments).map((s) => (
+          <option key={s} value={s}>{t(`an.${s}` as Key)}</option>
+        ))}
+      </select>
+    </label>
+  );
+  if (pk.last < 0) return emptyCard(head, props.lang);
+  const plain = (n: number) =>
+    new Intl.NumberFormat(props.lang, Math.abs(n) < 10_000 ? { maximumFractionDigits: 0, useGrouping: false } : { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+  const points = props.buckets.map((b, i) => ({ label: pk.label(i, 'short'), value: b.future ? null : b[series] }));
+  return (
+    <ChartCard head={head} big={points[pk.idx].value} caption={pk.label(pk.idx, 'long')} hint={t('an.hintBars', { unit: pk.unit })} lang={props.lang}>
+      <BarChart points={points} sel={pk.idx} short={pk.short} plain={plain} onScrub={pk.onScrub} />
+    </ChartCard>
+  );
+}
+
+/** Receitas, despesas e poupança (em dias, acumuladas). Ao arrastar, a legenda mostra os três valores. */
+function TrioCard(props: ChartCtx) {
+  const pk = usePick(props, false);
+  const { buckets: bs, step } = props;
+  const head = <h2>{t('an.trio')}</h2>;
+  if (pk.last < 0) return emptyCard(head, props.lang);
+  const lines: ChartLine[] = TRIO.map((l) => {
+    const raw = bs.map((b) => b[l.key]);
+    const vals = step === 'day' ? cumulative(raw) : raw;
+    return { key: l.key, cls: l.cls, label: t(`an.${l.key}` as Key), values: vals.map((v, i) => (bs[i].future ? null : v)) };
+  });
+  return (
+    <ChartCard
+      head={head}
+      big={lines[2].values[pk.idx]}
+      caption={t(step === 'day' ? 'an.trioUntil' : 'an.trioIn', { date: pk.label(pk.idx, 'long') })}
+      hint={step === 'day' ? t('an.hintTrioDay') : t('an.hintLines', { unit: pk.unit })}
+      lang={props.lang}
+    >
+      <LineChart lines={lines} sel={pk.idx} active={pk.active} legend ends={pk.ends} short={pk.short} onScrub={pk.onScrub} />
+    </ChartCard>
+  );
+}
+
+/** Património: soma de todas as contas com saldo conferido (a parte do utilizador), no fim de cada ponto. */
+function NetWorthCard(props: ChartCtx & { netWorth: NetWorth }) {
+  const pk = usePick(props, false);
+  const { values: v, missing } = props.netWorth;
+  const head = <h2>{t('an.networth')}</h2>;
+  if (pk.last < 0) return emptyCard(head, props.lang);
+  const toAccounts = () => navigate('/accounts');
+  if (lastIndex(v) < 0) {
+    return (
+      <ChartCard head={head} lang={props.lang}>
         <div class="an-nw-none">
           <p class="muted">{t('an.nwNone')}</p>
-          <button class="btn small" onClick={() => navigate('/accounts')}>{t('an.nwCheck')} →</button>
+          <button class="btn small" onClick={toAccounts}>{t('an.nwCheck')} →</button>
         </div>
-      ) : (
-        chart
-      )}
-      {hint && <p class="muted small-text">{hint}</p>}
-      {mode === 'networth' && !noNetWorth && netWorth && netWorth.missing.length > 0 && (
+      </ChartCard>
+    );
+  }
+  const diff = (v[pk.idx] ?? 0) - (v[0] ?? 0);
+  return (
+    <ChartCard
+      head={head}
+      big={v[pk.idx]}
+      caption={`${t('an.nwChange', { amount: (diff > 0 ? '+' : '') + props.money(diff), date: pk.ends[0] })} · ${pk.label(pk.idx, 'long')}`}
+      hint={t('an.nwHint', { unit: pk.unit })}
+      lang={props.lang}
+    >
+      <LineChart lines={[{ key: 'nw', cls: 'ln-nw', label: t('an.networth'), values: v }]} sel={pk.idx} active={pk.active} area ends={pk.ends} short={pk.short} onScrub={pk.onScrub} />
+      {missing.length > 0 && (
         <p class="small-text">
-          ⚠️ {t('an.nwMissing', { names: netWorth.missing.map((a) => a.name).join(', ') })}{' '}
-          <button class="link-btn" onClick={() => navigate('/accounts')}>{t('an.nwCheck')}</button>
+          ⚠️ {t('an.nwMissing', { names: missing.map((a) => a.name).join(', ') })}{' '}
+          <button class="link-btn" onClick={toAccounts}>{t('an.nwCheck')}</button>
         </p>
       )}
-    </section>
+    </ChartCard>
   );
 }

@@ -136,3 +136,15 @@ describe('evolução: pontos do gráfico', () => {
     expect(chartRange({ ...c, to: '' }, today, null)).toEqual({ from: today, to: today });
   });
 });
+
+describe('período Tudo', () => {
+  const today = '2026-12-27';
+  const all = { ...defaultPeriod(today), kind: 'all' as const };
+  it('sem limites nem comparação; gráfico em meses desde a primeira transação; sem setas', () => {
+    expect(effectiveRange(periodBounds(all), today)).toBeNull();
+    expect(chartStep(all)).toBe('month');
+    expect(chartRange(all, today, '2025-10-03')).toEqual({ from: '2025-10-03', to: today });
+    expect(canStepForward(all, today)).toBe(false);
+    expect(stepPeriod(all, -1)).toEqual(all);
+  });
+});

@@ -497,8 +497,8 @@ input[type='search'], input[type='date'] {
 /* Evolução (gráficos em SVG). Cores das linhas para daltonismo (Okabe-Ito), com traços diferentes. */
 :root { --c-income: #0072b2; --c-expense: #e69f00; --c-saving: #cc79a7; --bar-muted: #cbd2dc; }
 @media (prefers-color-scheme: dark) { :root { --c-income: #56b4e9; --c-saving: #e08fc0; --bar-muted: #34405a; } }
-.an-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.an-steps { margin-top: 0; }
+.an-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.an-head h2 { margin: 0; }
 .an-pick { position: relative; display: inline-flex; align-items: center; }
 .an-pick select {
   appearance: none; -webkit-appearance: none; width: auto; min-height: 36px; margin: 0; padding: 0 22px 0 0;
