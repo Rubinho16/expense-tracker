@@ -48,6 +48,8 @@ function useScrub(indexAt: (x: number) => number, onScrub: (i: number | null) =>
 }
 
 const clamp = (i: number, max: number) => Math.max(0, Math.min(i, max));
+/** Primeiro ponto com valor (antes do ponto zero, o património é null). 0 se nenhum. */
+export const firstIndex = (vals: (number | null)[]): number => Math.max(0, vals.findIndex((v) => v !== null));
 /** Último ponto com valor (os pontos depois de hoje são null). −1 = nenhum. */
 export const lastIndex = (vals: (number | null)[]): number => {
   for (let i = vals.length - 1; i >= 0; i--) if (vals[i] !== null) return i;
@@ -186,7 +188,7 @@ export function LineChart(props: {
       )}
       <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} aria-hidden="true">
         {!props.area && <line class="an-base" x1={0} x2={w} y1={y(0)} y2={y(0)} />}
-        {areaPts.length > 0 && <polygon class="an-area" points={`${areaPts.join(' ')} ${x(last).toFixed(1)},${BOTTOM} ${x(0).toFixed(1)},${BOTTOM}`} />}
+        {areaPts.length > 0 && <polygon class="an-area" points={`${areaPts.join(' ')} ${x(last).toFixed(1)},${BOTTOM} ${x(firstIndex(lines[0].values)).toFixed(1)},${BOTTOM}`} />}
         {lines.map((l) => (
           <polyline key={l.key} class={'an-ln ' + l.cls} points={pts(l.values).join(' ')} />
         ))}

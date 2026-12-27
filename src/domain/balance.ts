@@ -104,16 +104,32 @@ export function parseBalance(input: string, parseAmount: (s: string) => number |
 
 /* ───────────── Património (net worth) ───────────── */
 
+/**
+ * Movimentos de uma conta para o património: os dela, mais os investimentos feitos a partir de outras contas
+ * com esta como corretora (sinal trocado: o que sai da conta de origem entra aqui). Na moeda da conta.
+ */
+export function accountLegs(account: Pick<Account, 'id' | 'currency'>, txs: Transaction[]): Transaction[] {
+  const mirrored = txs
+    .filter((t) => t.type === 'investment' && t.counterAccountId === account.id && t.accountId !== account.id && t.currency === account.currency)
+    .map((t) => ({ ...t, accountId: account.id, amount: -t.amount, amountBase: -t.amountBase }));
+  return [...inAccount(account, txs), ...mirrored];
+}
+
 export interface NetWorth {
-  /** Património em EUR (a parte do utilizador) no fim de cada data; null nas datas futuras ou sem contas no total. */
+  /** Património em EUR (a parte do utilizador) no fim de cada data; null antes do ponto zero, nas datas futuras ou sem contas no total. */
   values: (number | null)[];
   /** Contas fora do total: sem saldo conferido, ou noutra moeda sem taxa de câmbio conhecida. */
   missing: Account[];
 }
 
 /**
- * Património ao longo do tempo. Para cada conta parte do último saldo conferido e recua (ou avança)
- * transação a transação: saldo(D) = conferido − Σ transações já incluídas nele + Σ transações até D.
+ * Património a partir do ponto zero (o primeiro saldo conferido). Antes dele não se calcula nada: o histórico
+ * antigo pode estar incompleto (contas fechadas, meses não importados).
+ * Cada conta parte do saldo conferido mais recente até essa data e soma as transações registadas depois dele;
+ * cada nova conferência volta a acertar o valor. Uma conta conferida pela primeira vez depois do ponto zero
+ * recua a partir dessa primeira conferência.
+ * Os investimentos só têm uma ponta (a saída na conta de origem): na corretora indicada em `counterAccountId`
+ * contam como entrada (ver `accountLegs`), para o mesmo dinheiro não contar nas duas contas.
  * Conta a parte do utilizador (`Account.share`) e converte para EUR com `toEur`.
  * `dates` por ordem crescente; null = data futura.
  */
@@ -124,21 +140,25 @@ export function netWorthSeries(
   txs: Transaction[],
   toEur: (amount: number, currency: string) => number | null,
 ): NetWorth {
-  const out: (number | null)[] = dates.map((d) => (d === null ? null : 0));
+  const ids = new Set(accounts.map((a) => a.id));
+  const since = checks.filter((c) => ids.has(c.accountId)).reduce<ISODate | null>((m, c) => (!m || c.date < m ? c.date : m), null);
+  const out: (number | null)[] = dates.map((d) => (d === null || !since || d < since ? null : 0));
   const missing: Account[] = [];
   for (const a of accounts) {
-    const last = checks.filter((c) => c.accountId === a.id).sort(byCheckOrder).at(-1);
-    if (!last || toEur(1, a.currency) === null) {
+    const mineChecks = checks.filter((c) => c.accountId === a.id).sort(byCheckOrder);
+    if (!mineChecks.length || toEur(1, a.currency) === null) {
       missing.push(a);
       continue;
     }
-    const mine = inAccount(a, txs).sort((x, y) => x.date.localeCompare(y.date));
-    let run = last.balance - sum(mine.filter((t) => isCovered(t, last)));
-    let k = 0;
+    const legs = accountLegs(a, txs);
+    // Saldo em D a partir de uma conferência: o conferido, menos o que já estava nele, mais o que aconteceu até D.
+    const covered = new Map(mineChecks.map((c) => [c.id, sum(legs.filter((t) => isCovered(t, c)))]));
+    const upTo = (d: ISODate) => sum(legs.filter((t) => t.date <= d));
     dates.forEach((d, i) => {
-      if (d === null) return;
-      while (k < mine.length && mine[k].date <= d) run += mine[k++].amount;
-      out[i] = (out[i] as number) + (toEur(run * a.share, a.currency) ?? 0);
+      if (d === null || out[i] === null) return;
+      const anchor = mineChecks.filter((c) => c.date <= d).at(-1) ?? mineChecks[0];
+      const bal = anchor.balance - (covered.get(anchor.id) ?? 0) + upTo(d);
+      out[i] = (out[i] as number) + (toEur(bal * a.share, a.currency) ?? 0);
     });
   }
   const none = missing.length === accounts.length;

@@ -15,7 +15,7 @@ import { netWorthSeries, type NetWorth } from '../domain/balance';
 import { todayIso } from '../domain/clock';
 import { eurConverter } from '../domain/fx';
 import { formatMoney } from '../domain/money';
-import { BarChart, LineChart, lastIndex, type ChartLine } from './AnalysisCharts';
+import { BarChart, firstIndex, LineChart, lastIndex, type ChartLine } from './AnalysisCharts';
 import { navigate, useApp } from './store';
 import { EMPTY_FILTERS, NONE, saveFilters, type TxFilters } from './txFilters';
 
@@ -410,13 +410,14 @@ function NetWorthCard(props: ChartCtx & { netWorth: NetWorth }) {
       </ChartCard>
     );
   }
-  const diff = (v[pk.idx] ?? 0) - (v[0] ?? 0);
+  const first = firstIndex(v);
+  const diff = (v[pk.idx] ?? 0) - (v[first] ?? 0);
   return (
     <ChartCard
       head={head}
       big={v[pk.idx]}
-      caption={`${t('an.nwChange', { amount: (diff > 0 ? '+' : '') + props.money(diff), date: pk.ends[0] })} · ${pk.label(pk.idx, 'long')}`}
-      hint={t('an.nwHint', { unit: pk.unit })}
+      caption={v[pk.idx] === null ? t('an.nwBefore') : `${t('an.nwChange', { amount: (diff > 0 ? '+' : '') + props.money(diff), date: pk.label(first, 'mid') })} · ${pk.label(pk.idx, 'long')}`}
+      hint={t('an.nwHint', { unit: pk.unit, date: pk.label(first, 'long') })}
       lang={props.lang}
     >
       <LineChart lines={[{ key: 'nw', cls: 'ln-nw', label: t('an.networth'), values: v }]} sel={pk.idx} active={pk.active} area ends={pk.ends} short={pk.short} onScrub={pk.onScrub} />
