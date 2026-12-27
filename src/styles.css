@@ -493,11 +493,8 @@ input[type='search'], input[type='date'] {
   color: inherit; font: inherit; font-size: .9rem; text-align: left; cursor: pointer;
 }
 .an-sub .btn { align-self: flex-start; margin-top: 4px; }
-.an-chart { display: flex; align-items: stretch; gap: 4px; height: 160px; margin: 12px 0 4px; }
-.an-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
-.an-col-bar { flex: 1; display: flex; align-items: flex-end; }
-.an-col-bar span { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--primary) 35%, transparent); }
-.an-col.in .an-col-bar span { background: var(--primary); }
-.an-col-bar span.neg { background: color-mix(in srgb, var(--danger) 45%, transparent); }
-.an-col.in .an-col-bar span.neg { background: var(--danger); }
-.an-col-label { font-size: .7rem; color: var(--muted); text-align: center; overflow: hidden; }
+.an-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; }
+.an-tip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; margin: 8px 0 4px; }
+.an-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+.an-uplot { margin: 0 -4px; }
+.an-uplot .u-over { cursor: pointer; }
