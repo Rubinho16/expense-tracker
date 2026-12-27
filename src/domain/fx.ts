@@ -3,7 +3,7 @@
  * Convenção: fxRate = unidades da moeda por 1 EUR. amountBase = amount / fxRate.
  */
 import { getCachedFx, listCachedFx, listFxPendingTransactions, putCachedFx, updateTransaction } from '../data/repository';
-import type { ISODate } from '../data/types';
+import type { FxRate, ISODate } from '../data/types';
 import { todayIso } from './clock';
 import { round2 } from './money';
 
@@ -50,6 +50,19 @@ const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine ===
 
 export function convertToBase(amount: number, rate: number): number {
   return rate > 0 ? round2(amount / rate) : 0;
+}
+
+/** Converte para EUR com a taxa mais recente em cache de cada moeda (null = moeda sem taxa conhecida). */
+export function eurConverter(cache: FxRate[]): (amount: number, currency: string) => number | null {
+  const latest = new Map<string, number>();
+  for (const r of [...cache].sort((a, b) => b.date.localeCompare(a.date))) {
+    for (const [cur, rate] of Object.entries(r.rates)) if (rate > 0 && !latest.has(cur)) latest.set(cur, rate);
+  }
+  return (amount, currency) => {
+    if (currency === 'EUR') return amount;
+    const rate = latest.get(currency);
+    return rate ? convertToBase(amount, rate) : null;
+  };
 }
 
 /** Vai buscar as taxas de uma data (ou as mais recentes se a data for hoje ou futura) e guarda em cache. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Category, Transaction, TxType } from '../src/data/types';
 import {
-  buckets, canStepForward, change, chartRange, chartStep, cumulative, defaultPeriod, effectiveRange, expensesByCategory, inRange, monthRange,
+  bucketEnd, buckets, canStepForward, change, chartRange, chartStep, cumulative, defaultPeriod, effectiveRange, expensesByCategory, inRange, monthRange,
   OPEN_START, periodBounds, previousRange, shiftMonth, stepPeriod, totals,
 } from '../src/domain/analysis';
 
@@ -118,6 +118,7 @@ describe('evolução: pontos do gráfico', () => {
     const b = buckets([tx('expense', -10, { date: '2026-03-05' }), tx('income', 100, { date: '2026-03-20' })], chartRange(y, today, null), 'month', today);
     expect(b.length).toBe(12);
     expect(b[2]).toMatchObject({ key: '2026-03', expense: 10, income: 100, balance: 90, future: false });
+    expect([bucketEnd(b[1], 'month'), bucketEnd({ key: '2026-12-05' }, 'day')]).toEqual(['2026-02-28', '2026-12-05']);
   });
   it('Mês: um ponto por dia; depois de hoje são futuros; acumulado', () => {
     expect(chartStep(p)).toBe('day');

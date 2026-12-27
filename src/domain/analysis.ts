@@ -142,6 +142,9 @@ export function buckets(txs: Transaction[], r: DateRange, step: Step, today: ISO
   return keys.map((key) => ({ key, future: key > now, ...totals(groups.get(key) ?? []) }));
 }
 
+/** Último dia de um ponto do gráfico: o próprio dia, ou o fim do mês. */
+export const bucketEnd = (b: Pick<Bucket, 'key'>, step: Step): ISODate => (step === 'day' ? b.key : monthRange(b.key).to);
+
 /** Soma acumulada: [10, 0, 5] -> [10, 10, 15]. */
 export function cumulative(values: number[]): number[] {
   let s = 0;

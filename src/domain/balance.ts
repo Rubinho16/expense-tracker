@@ -101,3 +101,46 @@ export function parseBalance(input: string, parseAmount: (s: string) => number |
   const n = parseAmount(neg ? s.slice(1) : s);
   return n === null ? null : neg ? -n : n;
 }
+
+/* ───────────── Património (net worth) ───────────── */
+
+export interface NetWorth {
+  /** Património em EUR (a parte do utilizador) no fim de cada data; null nas datas futuras ou sem contas no total. */
+  values: (number | null)[];
+  /** Contas fora do total: sem saldo conferido, ou noutra moeda sem taxa de câmbio conhecida. */
+  missing: Account[];
+}
+
+/**
+ * Património ao longo do tempo. Para cada conta parte do último saldo conferido e recua (ou avança)
+ * transação a transação: saldo(D) = conferido − Σ transações já incluídas nele + Σ transações até D.
+ * Conta a parte do utilizador (`Account.share`) e converte para EUR com `toEur`.
+ * `dates` por ordem crescente; null = data futura.
+ */
+export function netWorthSeries(
+  dates: (ISODate | null)[],
+  accounts: Account[],
+  checks: BalanceCheck[],
+  txs: Transaction[],
+  toEur: (amount: number, currency: string) => number | null,
+): NetWorth {
+  const out: (number | null)[] = dates.map((d) => (d === null ? null : 0));
+  const missing: Account[] = [];
+  for (const a of accounts) {
+    const last = checks.filter((c) => c.accountId === a.id).sort(byCheckOrder).at(-1);
+    if (!last || toEur(1, a.currency) === null) {
+      missing.push(a);
+      continue;
+    }
+    const mine = inAccount(a, txs).sort((x, y) => x.date.localeCompare(y.date));
+    let run = last.balance - sum(mine.filter((t) => isCovered(t, last)));
+    let k = 0;
+    dates.forEach((d, i) => {
+      if (d === null) return;
+      while (k < mine.length && mine[k].date <= d) run += mine[k++].amount;
+      out[i] = (out[i] as number) + (toEur(run * a.share, a.currency) ?? 0);
+    });
+  }
+  const none = missing.length === accounts.length;
+  return { values: out.map((v) => (v === null || none ? null : round2(v))), missing };
+}
