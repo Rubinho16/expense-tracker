@@ -2,13 +2,15 @@
  * Módulo 2: Análise. Só lê dados (através do repositório) e mostra totais, categorias, evolução e
  * investimentos do período escolhido, comparados com o período anterior. As contas estão em src/domain/analysis.ts.
  */
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import uPlot from 'uplot';
+import 'uplot/dist/uPlot.min.css';
 import { getLanguage, t, tn, type Key } from '../i18n';
 import type { Category, Transaction } from '../data/types';
 import { listTransactions } from '../data/repository';
 import {
-  canStepForward, change, defaultPeriod, effectiveRange, expensesByCategory, inRange, monthly, OPEN_START, PERIOD_KINDS, periodBounds, previousRange,
-  stepPeriod, totals, type AnalysisPeriod, type MonthTotals, type Totals,
+  buckets, canStepForward, change, chartRange, chartStep, cumulative, defaultPeriod, effectiveRange, expensesByCategory, inRange, OPEN_START,
+  PERIOD_KINDS, periodBounds, previousRange, STEPS, stepPeriod, totals, type AnalysisPeriod, type Bucket, type Step, type Totals,
 } from '../domain/analysis';
 import { todayIso } from '../domain/clock';
 import { formatMoney } from '../domain/money';
@@ -17,6 +19,8 @@ import { EMPTY_FILTERS, NONE, saveFilters, type TxFilters } from './txFilters';
 
 type Series = 'expense' | 'income' | 'balance' | 'invested';
 const SERIES: Series[] = ['expense', 'income', 'balance', 'invested'];
+type View = 'bars' | 'lines';
+const VIEWS: View[] = ['bars', 'lines'];
 
 const KEY = 'analysis-period';
 /** O período fica guardado na sessão (sair do separador e voltar não o perde). */
@@ -46,6 +50,7 @@ export function AnalysisScreen() {
   const [all, setAll] = useState<Transaction[] | null>(null);
   const [p, setP] = useState<AnalysisPeriod>(loadPeriod);
   const [series, setSeries] = useState<Series>('expense');
+  const [view, setView] = useState<View>('bars');
   const [open, setOpen] = useState<string | null>(null);
   const lang = getLanguage();
   const money = (n: number) => formatMoney(n, 'EUR', lang);
@@ -81,11 +86,11 @@ export function AnalysisScreen() {
       prevTotals: prev ? totals(prev) : undefined,
       cats: expensesByCategory(cur, categories),
       prevCats: prev ? prevCats : null,
-      months: monthly(txs, (range?.to ?? today).slice(0, 7), 12),
+      buckets: buckets(txs, chartRange(p, today, txs.reduce<string | null>((m, t) => (!m || t.date < m ? t.date : m), null)), chartStep(p), today),
       hasInvestments: txs.some((t) => t.type === 'investment'),
       fxPending: cur.filter((t) => t.fxPending).length,
     };
-  }, [all, range?.from, range?.to, prevRange?.from, prevRange?.to, categories, today]);
+  }, [all, p, range?.from, range?.to, prevRange?.from, prevRange?.to, categories, today]);
 
   if (!all) return <main class="screen"><p class="muted">{t('common.loading')}</p></main>;
 
@@ -185,14 +190,29 @@ export function AnalysisScreen() {
           <section class="card">
             <h2>{t('an.evolution')}</h2>
             <div class="fchips" role="group" aria-label={t('an.evolution')}>
-              {SERIES.filter((s) => s !== 'invested' || data.hasInvestments).map((s) => (
-                <button key={s} type="button" class={'fchip' + (series === s ? ' on' : '')} aria-pressed={series === s} onClick={() => setSeries(s)}>
-                  {t(`an.${s}` as Key)}
+              {VIEWS.map((v) => (
+                <button key={v} type="button" class={'fchip' + (view === v ? ' on' : '')} aria-pressed={view === v} onClick={() => setView(v)}>
+                  {t(`an.view.${v}` as Key)}
                 </button>
               ))}
+              {p.kind === 'custom' && <span class="an-sep" aria-hidden="true" />}
+              {p.kind === 'custom' &&
+                STEPS.map((s) => (
+                  <button key={s} type="button" class={'fchip' + (p.step === s ? ' on' : '')} aria-pressed={p.step === s} onClick={() => setP({ ...p, step: s })}>
+                    {t(`an.step.${s}` as Key)}
+                  </button>
+                ))}
             </div>
-            <MonthChart months={data.months} series={series} range={range} money={money} lang={lang} onPick={pickMonth} />
-            <p class="muted small-text">{t('an.evoHint')}</p>
+            {view === 'bars' && (
+              <div class="fchips" role="group" aria-label={t('an.evolution')}>
+                {SERIES.filter((s) => s !== 'invested' || data.hasInvestments).map((s) => (
+                  <button key={s} type="button" class={'fchip' + (series === s ? ' on' : '')} aria-pressed={series === s} onClick={() => setSeries(s)}>
+                    {t(`an.${s}` as Key)}
+                  </button>
+                ))}
+              </div>
+            )}
+            <Evolution buckets={data.buckets} step={chartStep(p)} view={view} series={series} money={money} lang={lang} onPickMonth={pickMonth} />
           </section>
 
           {data.hasInvestments && (
@@ -237,36 +257,147 @@ function Kpis(props: { cur: Totals; prev: Totals | undefined; money: (n: number)
   );
 }
 
-function MonthChart(props: {
-  months: MonthTotals[];
+/* ───────────── Evolução (gráficos com o uPlot) ───────────── */
+
+/** Rótulo curto de um ponto ("mar" ou "27") e completo ("mar 2026" ou "27 dez"). */
+function bucketLabel(b: Bucket, step: Step, lang: string, full = false): string {
+  const [y, m, d] = b.key.split('-').map(Number);
+  if (step === 'day') {
+    return full ? new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(new Date(y, m - 1, d)).replace('.', '') : String(d);
+  }
+  const s = new Intl.DateTimeFormat(lang, { month: 'short' }).format(new Date(y, m - 1, 1)).replace('.', '');
+  return full ? `${s} ${y}` : s;
+}
+
+/** Cores do tema (claro ou escuro), lidas das variáveis CSS: o gráfico desenha num canvas. */
+const cssVar = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#64748b';
+
+type LineKey = 'income' | 'expense' | 'balance';
+const LINES: { key: LineKey; color: string }[] = [
+  { key: 'income', color: '--success' },
+  { key: 'expense', color: '--danger' },
+  { key: 'balance', color: '--primary' },
+];
+const SERIES_COLOR: Record<Series, string> = { expense: '--danger', income: '--success', balance: '--primary', invested: '--primary' };
+
+interface ChartSeries {
+  key: string;
+  label: string;
+  color: string;
+  /** null = depois de hoje (sem dados). */
+  values: (number | null)[];
+}
+
+/**
+ * Barras (uma série) ou linhas (receitas, despesas e poupança; em dias, acumuladas desde o início do período).
+ * Tocar no gráfico mostra, por cima dele, os valores desse dia ou mês.
+ */
+function Evolution(props: {
+  buckets: Bucket[];
+  step: Step;
+  view: View;
   series: Series;
-  range: { from: string; to: string } | null;
   money: (n: number) => string;
   lang: string;
-  onPick: (month: string) => void;
+  onPickMonth: (month: string) => void;
 }) {
-  const values = props.months.map((m) => m[props.series]);
-  const max = Math.max(...values.map(Math.abs), 0.01);
-  const nonZero = values.filter((v) => v !== 0);
-  const avg = nonZero.length ? nonZero.reduce((s, v) => s + v, 0) / nonZero.length : 0;
-  const fmt = new Intl.DateTimeFormat(props.lang, { month: 'short' });
-  const inPeriod = (m: string) => !props.range || (m >= props.range.from.slice(0, 7) && m <= props.range.to.slice(0, 7));
+  const { buckets: bs, step, view, lang } = props;
+  const [sel, setSel] = useState<number | null>(null);
+  const labels = useMemo(() => bs.map((b) => bucketLabel(b, step, lang)), [bs, step, lang]);
+  const lines = useMemo<ChartSeries[]>(() => {
+    const keys = view === 'bars' ? [{ key: props.series, color: SERIES_COLOR[props.series] }] : LINES;
+    return keys.map((l) => {
+      const raw = bs.map((b) => b[l.key]);
+      const vals = view === 'lines' && step === 'day' ? cumulative(raw) : raw;
+      return { key: l.key, label: t(`an.${l.key}` as Key), color: cssVar(l.color), values: vals.map((v, i) => (bs[i].future ? null : v)) };
+    });
+  }, [bs, step, view, props.series]);
+  useEffect(() => setSel(null), [bs, view]);
+  const s = sel !== null && sel < bs.length ? sel : null;
   return (
     <>
-      <div class="an-chart">
-        {props.months.map((m, i) => {
-          const v = values[i];
-          const [y, mo] = m.month.split('-').map(Number);
-          const label = fmt.format(new Date(y, mo - 1, 1)).replace('.', '');
-          return (
-            <button key={m.month} class={'an-col' + (inPeriod(m.month) ? ' in' : '')} title={`${label} ${y}: ${props.money(v)}`} aria-label={`${label} ${y}: ${props.money(v)}`} onClick={() => props.onPick(m.month)}>
-              <span class="an-col-bar"><span class={v < 0 ? 'neg' : ''} style={{ height: `${(Math.abs(v) / max) * 100}%` }} /></span>
-              <span class="an-col-label">{label}</span>
-            </button>
-          );
-        })}
+      <div class="an-tip small-text" aria-live="polite">
+        {s === null ? (
+          <span class="muted">{t(view === 'lines' && step === 'day' ? 'an.chartHintDay' : 'an.chartHint')}</span>
+        ) : (
+          <>
+            <strong>{bucketLabel(bs[s], step, lang, true)}</strong>
+            {lines.map((l) => {
+              const v = l.values[s];
+              return (
+                <span key={l.key}>
+                  <i style={{ background: l.color }} />
+                  {l.label} {v === null ? '—' : props.money(v)}
+                </span>
+              );
+            })}
+            {step === 'month' && <button class="btn small" onClick={() => props.onPickMonth(bs[s].key)}>{t('an.openMonth')} →</button>}
+          </>
+        )}
       </div>
-      {nonZero.length > 0 && <p class="small-text">{t('an.avg', { amount: props.money(avg) })}</p>}
+      <Chart labels={labels} series={lines} bars={view === 'bars'} short={(n) => formatMoney(n, 'EUR', lang, true)} onPick={setSel} />
     </>
   );
+}
+
+const CHART_H = 220;
+
+/** Desenha o gráfico com o uPlot (eixos com valores, grelha e cursor ao tocar). */
+function Chart(props: { labels: string[]; series: ChartSeries[]; bars: boolean; short: (n: number) => string; onPick: (i: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const latest = useRef(props);
+  latest.current = props;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { labels, series, bars } = props;
+    const muted = cssVar('--muted');
+    const font = '12px system-ui, -apple-system, sans-serif';
+    const opts: uPlot.Options = {
+      width: el.clientWidth || 300,
+      height: CHART_H,
+      legend: { show: false },
+      cursor: { drag: { x: false, y: false }, points: { size: 9 } },
+      scales: {
+        x: { time: false, range: (_u, min, max) => (bars ? [min - 0.5, max + 0.5] : [min, max]) },
+        y: { range: (_u, min, max) => uPlot.rangeNum(Math.min(0, min ?? 0), Math.max(0, max ?? 0), 0.1, true) },
+      },
+      axes: [
+        {
+          stroke: muted, font, space: 36, grid: { show: false }, ticks: { show: false },
+          incrs: [1, 2, 3, 5, 7, 10, 14, 15, 30, 60, 90, 180, 365],
+          values: (_u, splits) => splits.map((i) => latest.current.labels[i] ?? ''),
+        },
+        {
+          stroke: muted, font, size: 64, grid: { stroke: cssVar('--border'), width: 1 }, ticks: { show: false },
+          values: (_u, splits) => splits.map((v) => latest.current.short(v)),
+        },
+      ],
+      series: [
+        {},
+        ...series.map(
+          (s): uPlot.Series =>
+            bars
+              ? { label: s.label, stroke: s.color, fill: s.color, width: 0, fillTo: 0, points: { show: false }, paths: uPlot.paths.bars!({ size: [0.7, 48] }) }
+              : { label: s.label, stroke: s.color, width: 3, points: { show: false } },
+        ),
+      ],
+      hooks: {
+        setCursor: [
+          (u) => {
+            if (u.cursor.idx != null) latest.current.onPick(u.cursor.idx);
+          },
+        ],
+      },
+    };
+    const data = [labels.map((_, i) => i), ...series.map((s) => s.values)] as uPlot.AlignedData;
+    const u = new uPlot(opts, data, el);
+    const ro = new ResizeObserver(() => u.setSize({ width: el.clientWidth, height: CHART_H }));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      u.destroy();
+    };
+  }, [props.labels, props.series, props.bars]);
+  return <div ref={ref} class="an-uplot" />;
 }
