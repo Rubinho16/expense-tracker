@@ -130,6 +130,45 @@ export function monthRange(month: string): DateRange {
   return { from: `${month}-01`, to: `${month}-${pad2(daysInMonth(y, m))}` };
 }
 
+/* ───────────── Período da Análise: ano, mês ou datas ───────────── */
+
+export type PeriodKind = 'year' | 'month' | 'custom';
+export const PERIOD_KINDS: PeriodKind[] = ['year', 'month', 'custom'];
+
+export interface AnalysisPeriod {
+  kind: PeriodKind;
+  /** Ano civil (kind = 'year'). */
+  year: number;
+  /** "AAAA-MM" (kind = 'month'). */
+  month: string;
+  /** Datas à escolha (kind = 'custom'; vazio = sem limite). */
+  from: string;
+  to: string;
+}
+
+export const defaultPeriod = (today: ISODate): AnalysisPeriod => ({ kind: 'month', year: Number(today.slice(0, 4)), month: today.slice(0, 7), from: '', to: '' });
+
+/** Limites do período escolhido (antes de cortar em hoje). null = sem limites. */
+export function periodBounds(p: AnalysisPeriod): { from: string; to: string } | null {
+  if (p.kind === 'year') return { from: `${p.year}-01-01`, to: `${p.year}-12-31` };
+  if (p.kind === 'month') return monthRange(p.month);
+  return p.from || p.to ? { from: p.from, to: p.to } : null;
+}
+
+/** Ano ou mês seguinte (n = 1) ou anterior (n = −1). Ao mudar de mês, o ano acompanha. */
+export function stepPeriod(p: AnalysisPeriod, n: number): AnalysisPeriod {
+  if (p.kind === 'year') return { ...p, year: p.year + n };
+  if (p.kind === 'month') {
+    const month = shiftMonth(p.month, n);
+    return { ...p, month, year: Number(month.slice(0, 4)) };
+  }
+  return p;
+}
+
+/** Só se avança até ao ano ou mês de hoje. */
+export const canStepForward = (p: AnalysisPeriod, today: ISODate): boolean =>
+  p.kind === 'year' ? p.year < Number(today.slice(0, 4)) : p.kind === 'month' ? p.month < today.slice(0, 7) : false;
+
 /* ───────────── Período e período anterior ───────────── */
 
 /** Data válida: "2026-11-31" -> "2026-11-30". */

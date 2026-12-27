@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Category, Transaction, TxType } from '../src/data/types';
 import {
-  change, effectiveRange, expensesByCategory, inRange, monthRange, monthly, OPEN_START, previousRange, shiftMonth, totals,
+  canStepForward, change, defaultPeriod, effectiveRange, expensesByCategory, inRange, monthRange, monthly, OPEN_START, periodBounds, previousRange,
+  shiftMonth, stepPeriod, totals,
 } from '../src/domain/analysis';
 
 let n = 0;
@@ -84,5 +85,33 @@ describe('período e período anterior', () => {
     expect(change(110, 100)).toBe(10);
     expect(change(-50, -100)).toBe(50);
     expect(change(10, 0)).toBeNull();
+  });
+});
+
+describe('período da Análise (ano, mês, datas)', () => {
+  const today = '2026-12-27';
+  const p = defaultPeriod(today);
+  it('por omissão: o mês de hoje', () => {
+    expect(p).toEqual({ kind: 'month', year: 2026, month: '2026-12', from: '', to: '' });
+    expect(effectiveRange(periodBounds(p), today)).toEqual({ from: '2026-12-01', to: '2026-12-27' });
+  });
+  it('limites de ano, mês e datas', () => {
+    expect(periodBounds({ ...p, kind: 'year', year: 2025 })).toEqual({ from: '2025-01-01', to: '2025-12-31' });
+    expect(periodBounds({ ...p, month: '2026-02' })).toEqual({ from: '2026-02-01', to: '2026-02-28' });
+    expect(periodBounds({ ...p, kind: 'custom', from: '2026-03-05', to: '' })).toEqual({ from: '2026-03-05', to: '' });
+    expect(periodBounds({ ...p, kind: 'custom' })).toBeNull();
+  });
+  it('setas: o mês muda de ano; não se avança para lá de hoje', () => {
+    const jan = stepPeriod({ ...p, month: '2026-01' }, -1);
+    expect([jan.month, jan.year]).toEqual(['2025-12', 2025]);
+    expect(stepPeriod({ ...p, kind: 'year' }, -1).year).toBe(2025);
+    expect(canStepForward(p, today)).toBe(false);
+    expect(canStepForward(jan, today)).toBe(true);
+    expect(canStepForward({ ...p, kind: 'year', year: 2025 }, today)).toBe(true);
+    expect(canStepForward({ ...p, kind: 'custom' }, today)).toBe(false);
+  });
+  it('comparação: ano a decorrer com o ano anterior até ao mesmo dia', () => {
+    const r = effectiveRange(periodBounds({ ...p, kind: 'year' }), today)!;
+    expect(previousRange(r)).toEqual({ from: '2025-01-01', to: '2025-12-27' });
   });
 });

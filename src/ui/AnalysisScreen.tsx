@@ -7,27 +7,29 @@ import { getLanguage, t, tn, type Key } from '../i18n';
 import type { Category, Transaction } from '../data/types';
 import { listTransactions } from '../data/repository';
 import {
-  change, effectiveRange, expensesByCategory, inRange, monthly, monthRange, OPEN_START, previousRange, totals, type MonthTotals, type Totals,
+  canStepForward, change, defaultPeriod, effectiveRange, expensesByCategory, inRange, monthly, OPEN_START, PERIOD_KINDS, periodBounds, previousRange,
+  stepPeriod, totals, type AnalysisPeriod, type MonthTotals, type Totals,
 } from '../domain/analysis';
 import { todayIso } from '../domain/clock';
 import { formatMoney } from '../domain/money';
 import { navigate, useApp } from './store';
-import { EMPTY_FILTERS, NONE, periodRange, saveFilters, type Period, type TxFilters } from './txFilters';
+import { EMPTY_FILTERS, NONE, saveFilters, type TxFilters } from './txFilters';
 
-const PERIODS: Period[] = ['month', 'lastMonth', 'days30', 'year', 'all', 'custom'];
-type PeriodChoice = Pick<TxFilters, 'period' | 'from' | 'to'>;
 type Series = 'expense' | 'income' | 'balance' | 'invested';
 const SERIES: Series[] = ['expense', 'income', 'balance', 'invested'];
 
 const KEY = 'analysis-period';
-function loadPeriod(): PeriodChoice {
+/** O período fica guardado na sessão (sair do separador e voltar não o perde). */
+function loadPeriod(): AnalysisPeriod {
+  const fallback = defaultPeriod(todayIso());
   try {
     const raw = sessionStorage.getItem(KEY);
-    if (raw) return { period: 'month', from: '', to: '', ...(JSON.parse(raw) as Partial<PeriodChoice>) };
+    const saved = raw ? (JSON.parse(raw) as Partial<AnalysisPeriod>) : null;
+    if (saved && PERIOD_KINDS.includes(saved.kind as AnalysisPeriod['kind'])) return { ...fallback, ...saved };
   } catch {
     /* sem armazenamento */
   }
-  return { period: 'month', from: '', to: '' };
+  return fallback;
 }
 
 /** Variação face ao período anterior. `upIsGood`: subir é bom (receitas) ou mau (despesas). */
@@ -42,7 +44,7 @@ function Delta(props: { cur: number; prev: number | undefined; upIsGood: boolean
 export function AnalysisScreen() {
   const { categories, dataVersion } = useApp();
   const [all, setAll] = useState<Transaction[] | null>(null);
-  const [p, setP] = useState<PeriodChoice>(loadPeriod);
+  const [p, setP] = useState<AnalysisPeriod>(loadPeriod);
   const [series, setSeries] = useState<Series>('expense');
   const [open, setOpen] = useState<string | null>(null);
   const lang = getLanguage();
@@ -65,7 +67,7 @@ export function AnalysisScreen() {
   }, [p]);
 
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
-  const range = useMemo(() => effectiveRange(periodRange(p, today), today), [p, today]);
+  const range = useMemo(() => effectiveRange(periodBounds(p), today), [p, today]);
   const prevRange = range && range.from !== OPEN_START ? previousRange(range) : null;
 
   const data = useMemo(() => {
@@ -88,13 +90,17 @@ export function AnalysisScreen() {
   if (!all) return <main class="screen"><p class="muted">{t('common.loading')}</p></main>;
 
   const openTransactions = (cats: string[]) => {
-    const f: TxFilters = { ...EMPTY_FILTERS, cats, types: ['expense'], period: p.period, from: p.from, to: p.to };
+    const from = range && range.from !== OPEN_START ? range.from : '';
+    const f: TxFilters = { ...EMPTY_FILTERS, cats, types: ['expense'], period: range ? 'custom' : 'all', from, to: range?.to ?? '' };
     saveFilters(f);
     navigate('/');
   };
-  const pickMonth = (m: string) => {
-    const r = monthRange(m);
-    setP({ period: 'custom', from: r.from, to: r.to });
+  const pickMonth = (m: string) => setP({ ...p, kind: 'month', month: m, year: Number(m.slice(0, 4)) });
+  const periodLabel = () => {
+    if (p.kind === 'year') return String(p.year);
+    const [y, m] = p.month.split('-').map(Number);
+    const s = new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric' }).format(new Date(y, m - 1, 1));
+    return s.charAt(0).toLocaleUpperCase() + s.slice(1);
   };
 
   return (
@@ -102,13 +108,19 @@ export function AnalysisScreen() {
       <header class="screen-head"><h1>{t('nav.analysis')}</h1></header>
 
       <div class="fchips an-periods" role="group" aria-label={t('tx.fPeriod')}>
-        {PERIODS.map((x) => (
-          <button key={x} type="button" class={'fchip' + (p.period === x ? ' on' : '')} aria-pressed={p.period === x} onClick={() => setP({ ...p, period: x })}>
-            {t(`tx.period.${x}` as Key)}
+        {PERIOD_KINDS.map((k) => (
+          <button key={k} type="button" class={'fchip' + (p.kind === k ? ' on' : '')} aria-pressed={p.kind === k} onClick={() => setP({ ...p, kind: k })}>
+            {t(`an.kind.${k}` as Key)}
           </button>
         ))}
       </div>
-      {p.period === 'custom' && (
+      {p.kind !== 'custom' ? (
+        <div class="an-step">
+          <button class="icon-btn" aria-label={t('an.prev')} onClick={() => setP(stepPeriod(p, -1))}>◀</button>
+          <strong>{periodLabel()}</strong>
+          <button class="icon-btn" aria-label={t('an.next')} disabled={!canStepForward(p, today)} onClick={() => setP(stepPeriod(p, 1))}>▶</button>
+        </div>
+      ) : (
         <div class="fdates">
           <label>
             {t('tx.periodFrom')}

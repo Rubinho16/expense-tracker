@@ -1,5 +1,10 @@
 /** Analysis tab texts. */
 export const enAn = {
+  'an.kind.year': 'Year',
+  'an.kind.month': 'Month',
+  'an.kind.custom': 'Dates',
+  'an.prev': 'Previous',
+  'an.next': 'Next',
   'an.expense': 'Expenses',
   'an.income': 'Income',
   'an.balance': 'Balance',
