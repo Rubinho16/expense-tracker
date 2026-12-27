@@ -140,7 +140,7 @@ export function AnalysisScreen() {
         <>
           {data.fxPending > 0 && <p class="muted small-text">⏳ {tn('an.fxPending', data.fxPending)}</p>}
 
-          <Kpis cur={data.totals} prev={data.prevTotals} money={money} />
+          <Kpis cur={data.totals} prev={data.prevTotals} money={money} lang={lang} />
 
           <section class="card">
             <h2>{t('an.byCategory')}</h2>
@@ -217,12 +217,13 @@ function subName(byId: Map<string, Category>, id: string): string {
   return c ? `${c.icon} ${c.name}` : '—';
 }
 
-function Kpis(props: { cur: Totals; prev: Totals | undefined; money: (n: number) => string }) {
-  const { cur, prev, money } = props;
+/** Os três números grandes: arredondados para caber numa linha (o valor exato fica no title). */
+function Kpis(props: { cur: Totals; prev: Totals | undefined; money: (n: number) => string; lang: string }) {
+  const { cur, prev, money, lang } = props;
   const item = (key: Series, upIsGood: boolean) => (
     <div class="kpi">
       <span class="muted small-text">{t(`an.${key}` as Key)}</span>
-      <strong class={key === 'balance' && cur.balance < 0 ? 'neg' : ''}>{money(cur[key])}</strong>
+      <strong class={key === 'balance' && cur.balance < 0 ? 'neg' : ''} title={money(cur[key])}>{formatMoney(cur[key], 'EUR', lang, true)}</strong>
       <Delta cur={cur[key]} prev={prev?.[key]} upIsGood={upIsGood} />
     </div>
   );
