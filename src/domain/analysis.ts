@@ -153,8 +153,8 @@ export function cumulative(values: number[]): number[] {
 
 /* ───────────── Período da Análise: ano, mês ou datas ───────────── */
 
-export type PeriodKind = 'year' | 'month' | 'custom';
-export const PERIOD_KINDS: PeriodKind[] = ['year', 'month', 'custom'];
+export type PeriodKind = 'year' | 'month' | 'custom' | 'all';
+export const PERIOD_KINDS: PeriodKind[] = ['year', 'month', 'custom', 'all'];
 
 export interface AnalysisPeriod {
   kind: PeriodKind;
@@ -177,6 +177,7 @@ export const defaultPeriod = (today: ISODate): AnalysisPeriod => ({
 export function periodBounds(p: AnalysisPeriod): { from: string; to: string } | null {
   if (p.kind === 'year') return { from: `${p.year}-01-01`, to: `${p.year}-12-31` };
   if (p.kind === 'month') return monthRange(p.month);
+  if (p.kind === 'all') return null;
   return p.from || p.to ? { from: p.from, to: p.to } : null;
 }
 
@@ -190,15 +191,15 @@ export function stepPeriod(p: AnalysisPeriod, n: number): AnalysisPeriod {
   return p;
 }
 
-/** Pontos do gráfico: Ano em meses, Mês em dias, Datas à escolha. */
-export const chartStep = (p: AnalysisPeriod): Step => (p.kind === 'year' ? 'month' : p.kind === 'month' ? 'day' : p.step);
+/** Pontos do gráfico: Ano e Tudo em meses, Mês em dias, Datas à escolha. */
+export const chartStep = (p: AnalysisPeriod): Step => (p.kind === 'month' ? 'day' : p.kind === 'custom' ? p.step : 'month');
 
 /**
  * Datas do gráfico. Ano e Mês: o período inteiro (o que falta até ao fim fica vazio).
- * Datas: o escolhido, até hoje; sem data inicial, começa na primeira transação (`firstDate`).
+ * Datas: o escolhido, até hoje; sem data inicial, começa na primeira transação (`firstDate`). Tudo: da primeira transação até hoje.
  */
 export function chartRange(p: AnalysisPeriod, today: ISODate, firstDate: ISODate | null): DateRange {
-  if (p.kind !== 'custom') return periodBounds(p) as DateRange;
+  if (p.kind === 'year' || p.kind === 'month') return periodBounds(p) as DateRange;
   const start = firstDate && firstDate < today ? firstDate : today;
   const r = effectiveRange(periodBounds(p), today);
   if (!r) return { from: start, to: today };
