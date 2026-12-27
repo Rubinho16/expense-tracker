@@ -35,13 +35,42 @@ describe('património', () => {
       [tx('p', '2026-12-05', -100), tx('p', '2026-12-15', 50), tx('p', '2026-12-25', -999), tx('p', '2026-12-08', -20, 'USD')],
       toEur,
     );
-    // p: 1100 no dia 1, 1000 no dia 10, 1050 no dia 20; h: 40 000 HUF × 50% = 50 €
-    expect(r.values).toEqual([1150, 1050, 1100, null]);
+    // p: conferido 500 (1 nov) no dia 1; conferido 1000 no dia 10; +50 no dia 20. h: 40 000 HUF × 50% = 50 €
+    expect(r.values).toEqual([550, 1050, 1100, null]);
     expect(r.missing.map((a) => a.id)).toEqual(['sem']);
   });
   it('sem nenhuma conta conferida: sem valores', () => {
     const r = netWorthSeries(dates, [acc('a')], [], [], toEur);
     expect(r.values).toEqual([null, null, null, null]);
     expect(r.missing.length).toBe(1);
+  });
+});
+
+describe('património: investimentos não contam duas vezes', () => {
+  it('o que sai da conta pessoal para a corretora entra na corretora', () => {
+    const inv = { ...tx('p', '2026-07-20', -500), type: 'investment' as const, counterAccountId: 'b' };
+    const r = netWorthSeries(
+      ['2026-06-30', '2026-12-26'],
+      [acc('p'), { ...acc('b'), isInvestment: true }],
+      [check('p', '2026-06-01', 1500), check('b', '2026-06-01', 0)],
+      [inv],
+      eurConverter([]),
+    );
+    // junho: pessoal 1500 + corretora 0; depois de investir: pessoal 1000 + corretora 500
+    expect(r.values).toEqual([1500, 1500]);
+  });
+});
+
+describe('património: ponto zero', () => {
+  it('antes do primeiro saldo conferido não há valores; cada conferência volta a acertar', () => {
+    const r = netWorthSeries(
+      ['2026-11-15', '2026-12-01', '2026-12-08', '2026-12-20'],
+      [acc('p')],
+      [check('p', '2026-12-01', 1000), check('p', '2026-12-10', 950)],
+      [tx('p', '2026-12-05', -100), tx('p', '2026-12-15', -20)],
+      eurConverter([]),
+    );
+    // 8 dez: 1000 − 100; 20 dez: conferido 950 (não 900) − 20
+    expect(r.values).toEqual([null, 1000, 900, 930]);
   });
 });

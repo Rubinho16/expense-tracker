@@ -2,4 +2,5 @@ node_modules
 dist
 *.local
 dev-dist
-
+# Backups da app (dados pessoais): nunca enviar para o GitHub
+expense-tracker-backup-*.zip
