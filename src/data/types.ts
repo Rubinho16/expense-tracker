@@ -72,6 +72,14 @@ export interface BalanceCheck {
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
 }
+/** Transação apagada da lista (caixote do lixo). Guardada 60 dias; não conta em nada nem entra no backup. */
+export interface TrashedTransaction {
+  /** O mesmo id da transação. */
+  id: string;
+  deletedAt: ISODateTime;
+  tx: Transaction;
+}
+
 /** Conta criada pelo utilizador (banco, conta partilhada, corretora…). A app não cria contas sozinha. */
 export interface Account {
   id: string;
@@ -323,5 +331,5 @@ export interface ImportDraft {
   otherAccountMatches?: { accountId: string | null; count: number }[];
 }
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 

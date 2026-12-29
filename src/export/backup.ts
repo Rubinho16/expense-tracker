@@ -130,6 +130,8 @@ const MIGRATIONS: Record<number, (d: RawBackup) => RawBackup> = {
   4: (d) => ({ ...d, accounts: Array.isArray(d.accounts) ? d.accounts : [] }),
   // v5 -> v6: saldos conferidos por conta.
   5: (d) => ({ ...d, balanceChecks: Array.isArray(d.balanceChecks) ? d.balanceChecks : [] }),
+  // v7 -> v8: caixote do lixo, fora do backup. Sem alterações aos dados.
+  7: (d) => d,
   6: (d) => d, // v7 só acrescenta um índice: os dados não mudam
   3: (d) => ({
     ...d,
@@ -243,9 +245,9 @@ const newer = (a: string | undefined, b: string | undefined) => (a ?? '') > (b ?
 export async function restoreBackup(data: BackupData, mode: RestoreMode): Promise<RestoreResult> {
   const res = Object.fromEntries(TABLES.map((t) => [t, blank()])) as RestoreResult;
 
-  await db.transaction('rw', [db.transactions, db.accounts, db.balanceChecks, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.settings, db.drafts], async () => {
+  await db.transaction('rw', [db.transactions, db.accounts, db.balanceChecks, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.settings, db.drafts, db.trash], async () => {
     if (mode === 'replace') {
-      await Promise.all([db.transactions, db.accounts, db.balanceChecks, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.drafts].map((t) => t.clear()));
+      await Promise.all([db.transactions, db.accounts, db.balanceChecks, db.categories, db.rules, db.descriptionRules, db.profiles, db.batches, db.fxRates, db.drafts, db.trash].map((t) => t.clear()));
       await db.transactions.bulkPut(data.transactions);
       await db.accounts.bulkPut(data.accounts);
       await db.balanceChecks.bulkPut(data.balanceChecks);

@@ -1,7 +1,7 @@
 # Modelo de dados
 
 Contrato entre o Módulo 1 (Registo) e o Módulo 2 (Análise). Fonte de verdade em código: `src/data/types.ts`.
-Esquema atual: **versão 7** (`SCHEMA_VERSION`).
+Esquema atual: **versão 8** (`SCHEMA_VERSION`).
 
 | Versão | Alteração |
 |---|---|
@@ -12,6 +12,7 @@ Esquema atual: **versão 7** (`SCHEMA_VERSION`).
 | 5 | Contas: tabela `accounts`, `Transaction.accountId`, `ImportBatch.accountId`, `ImportProfile.lastAccountId` (as transações existentes ficam sem conta) |
 | 6 | Conferência de saldos: tabela `balanceChecks`, `Account.balanceReminderDays`, `Account.balanceSnoozedUntil` |
 | 7 | Índice `transferPairId` em `transactions` (encontrar a outra ponta de uma transferência). Os dados não mudam |
+| 8 | Tabela `trash` (caixote do lixo: transações apagadas da lista, guardadas 60 dias). Fora do backup |
 
 ## Regras de estabilidade
 - Alterar um campo ou tabela exige: nova `this.version(n)` em `src/data/db.ts` (nunca editar versões antigas), função `upgrade`, atualizar `SCHEMA_VERSION`, atualizar este documento e adicionar teste de migração.
@@ -97,6 +98,9 @@ Esquema atual: **versão 7** (`SCHEMA_VERSION`).
 - `columnMap`: nomes das colunas do CSV para `date`, `completedDate?`, `amount`, `fee?`, `currency?`, `description`, `type?`, `state?`, `balance?`, `category?`, `subcategory?`.
 - `options`: `ignoreStates` (estados que vão para "Ignoradas"), `transferTypes` (valores de `Type` que são sempre transferência), `feeHandling`, `defaultCurrency?` (se o CSV não tem coluna de moeda), `typeValues?`: `'revolut'` (tipos do Revolut) ou `'app'` (Despesa/Receita/Transferência/Reembolso e débito/crédito, em pt ou en; o tipo acerta o sinal do montante).
 - O perfil Revolut é pré-configurado no código (`REVOLUT_PROFILE`, id `revolut`) e é gravado na base na primeira importação.
+
+### TrashedTransaction (`trash`, não entra no backup)
+Índices: `id, deletedAt`. `{ id, deletedAt, tx }`: as transações apagadas da lista de transações ou do formulário (`trashTransactions`), com a transação tal como estava. Ficam 60 dias (`TRASH_DAYS`; `listTrash` remove as mais antigas) e podem ser repostas (`restoreFromTrash`, também usado pelo "Desfazer"). Não contam em nada. Apagar uma importação ou uma conta com as transações não passa pelo caixote. Restaurar em "Substituir" esvazia-o. Ecrã: Definições → Histórico (`src/ui/HistoryScreen.tsx`), que mostra também as últimas transações adicionadas (por `createdAt`).
 
 ### ImportDraft (`drafts`, não entra no backup)
 Rascunho da importação em curso (um só, id `current`). Guarda as linhas já classificadas, erros e avisos de saldo até o utilizador aceitar ou cancelar. Nada disto é visível ao Módulo 2.

@@ -11,6 +11,7 @@ import type {
   ImportProfile,
   Settings,
   Transaction,
+  TrashedTransaction,
 } from './types';
 
 export class AppDB extends Dexie {
@@ -25,6 +26,7 @@ export class AppDB extends Dexie {
   descriptionRules!: Table<DescriptionRule, string>;
   accounts!: Table<Account, string>;
   balanceChecks!: Table<BalanceCheck, string>;
+  trash!: Table<TrashedTransaction, string>;
 
   constructor(name = 'expense-tracker') {
     super(name);
@@ -70,6 +72,8 @@ export class AppDB extends Dexie {
     this.version(7).stores({
       transactions: 'id, date, categoryId, type, importHash, importBatchId, source, accountId, transferPairId',
     });
+    // Versão 8: caixote do lixo (transações apagadas da lista, guardadas 60 dias). Fora do backup.
+    this.version(8).stores({ trash: 'id, deletedAt' });
   }
 }
 

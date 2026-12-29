@@ -38,6 +38,7 @@ export function SettingsScreen() {
         <button class="btn" onClick={() => navigate('/desc-rules')}>✏️ {t('settings.descRules')}</button>
         <button class="btn" onClick={() => navigate('/import')}>⬆ {t('settings.importCsv')}</button>
         <button class="btn" onClick={() => navigate('/batches')}>🗂️ {t('settings.batches')}</button>
+        <button class="btn" onClick={() => navigate('/history')}>🕒 {t('hist.title')}</button>
         <button class="btn" onClick={() => navigate('/backup')}>💾 {t('backup.title')}</button>
       </section>
 
