@@ -66,6 +66,8 @@ export const enAn = {
   'an.goalOffState': 'off',
   'an.goalToggle': 'Turn the goal on or off',
   'an.goalSet': 'Set a goal for {year}',
+  'an.hideValues': 'Hide amounts',
+  'an.showValues': 'Show amounts',
   'an.investments': 'Investments',
   'an.contributed': 'Put in: {amount}',
   'an.withdrawn': 'Taken out: {amount}',

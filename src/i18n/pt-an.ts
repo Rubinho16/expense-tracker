@@ -66,6 +66,8 @@ export const ptAn = {
   'an.goalOffState': 'desligada',
   'an.goalToggle': 'Ligar ou desligar a meta',
   'an.goalSet': 'Definir meta para {year}',
+  'an.hideValues': 'Esconder valores',
+  'an.showValues': 'Mostrar valores',
   'an.investments': 'Investimentos',
   'an.contributed': 'Posto: {amount}',
   'an.withdrawn': 'Retirado: {amount}',
