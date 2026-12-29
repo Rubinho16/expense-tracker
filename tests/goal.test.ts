@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Category, Transaction, TxType } from '../src/data/types';
-import { goalStatus, habits, historyMonths, suggestGoal } from '../src/domain/goal';
+import { goalsOf, goalStatus, habits, historyMonths, suggestGoal } from '../src/domain/goal';
 
 let n = 0;
 const tx = (type: TxType, amountBase: number, date: string, categoryId: string | null = null): Transaction => ({
@@ -76,5 +76,13 @@ describe('estado da meta', () => {
     expect(r.target).toBe(6000);
     expect(r.saved).toBe(0);
     expect(r.forecast).toBe(0);
+  });
+});
+
+describe('metas por ano', () => {
+  it('a meta única antiga passa a ser a de 2026; as novas mantêm-se', () => {
+    expect(goalsOf({ savingsGoal: 6000 })).toEqual({ '2026': 6000 });
+    expect(goalsOf({ savingsGoal: 6000, savingsGoals: { '2026': 6500, '2027': 7000 } })).toEqual({ '2026': 6500, '2027': 7000 });
+    expect(goalsOf(null)).toEqual({});
   });
 });

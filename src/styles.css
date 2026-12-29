@@ -462,9 +462,13 @@ input[type='search'], input[type='date'] {
 .acc-row-bal > .bal-status.warn { margin-left: 0; }
 
 /* ───────────── Análise ───────────── */
-.an-periods { margin-bottom: 4px; }
-.an-step { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.an-step strong { flex: 1; text-align: center; }
+/* Barra dos períodos: 4 partes iguais, sempre alinhadas */
+.an-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--muted) 18%, transparent); }
+.an-seg button { min-height: 36px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: .9rem; cursor: pointer; }
+.an-seg button.on { background: var(--surface); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
+.an-step { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 6px 0 4px; }
+.an-step-lbl { flex: 1; text-align: center; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.an-steps { margin: 0 0 4px; justify-content: center; }
 .an-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
 .kpi {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
@@ -539,10 +543,16 @@ input[type='search'], input[type='date'] {
 .an-nw-none { padding: 24px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 
 /* Meta de poupança (o sinal tem também emoji e texto: não depende só da cor) */
-.an-goal-chip { margin-left: auto; }
 .an-goal { display: flex; flex-direction: column; gap: 6px; }
 .an-goal p { margin: 0; }
 .an-goal-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.an-goal-title { flex: 1; font-weight: 600; }
+.an-goal-title small { display: block; font-weight: 400; font-size: .8rem; }
+/* Interruptor: a bolinha muda de lado (não depende só da cor) */
+.an-switch { position: relative; flex: none; width: 48px; height: 28px; border: 0; border-radius: 14px; background: var(--border); cursor: pointer; }
+.an-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: left .15s ease; }
+.an-switch.on { background: var(--primary); }
+.an-switch.on::after { left: 23px; }
 .an-goal-bar { position: relative; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
 .an-goal-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--c-saving); }
 .an-goal-bar s { position: absolute; top: 0; bottom: 0; border-left: 2px dotted var(--text); }
@@ -553,3 +563,19 @@ input[type='search'], input[type='date'] {
 @media (prefers-color-scheme: dark) { .an-sig.warn { color: #fbbf24; } }
 .an-goal-sug { width: 100%; min-height: 44px; height: auto; padding: 8px 12px; text-align: left; border-style: dashed; white-space: normal; }
 .an-ln.ln-goal { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 4; }
+
+/* Janela de escolha do período (ano, mês, datas) */
+.pk-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.pk-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.pk-cell { min-height: 44px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; font-size: .9rem; cursor: pointer; }
+.pk-cell.on { border: 2px solid var(--primary); font-weight: 700; }
+.pk-cell:disabled, .pk-day:disabled { opacity: .3; cursor: default; }
+.pk-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.pk-dates span { display: flex; align-items: center; justify-content: center; min-height: 40px; border: 1.5px solid var(--primary); border-radius: 10px; font-size: .85rem; }
+.pk-dates span.empty { border-style: dashed; color: var(--muted); }
+.pk-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.pk-wd { padding: 4px 0; font-size: .75rem; color: var(--muted); }
+.pk-day { min-height: 38px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: .9rem; cursor: pointer; }
+.pk-day.in { border-radius: 0; background: color-mix(in srgb, var(--primary) 15%, transparent); }
+.pk-day.on { background: var(--primary); color: var(--primary-text); font-weight: 700; }
+.pk-apply { width: 100%; margin-top: 12px; }

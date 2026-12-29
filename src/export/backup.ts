@@ -267,6 +267,7 @@ export async function restoreBackup(data: BackupData, mode: RestoreMode): Promis
         // Campos opcionais: só se o backup os tiver (backups antigos não têm).
         ...(s?.lastManualAccountId !== undefined ? { lastManualAccountId: s.lastManualAccountId } : {}),
         ...(s?.accountsIntroDismissed !== undefined ? { accountsIntroDismissed: s.accountsIntroDismissed } : {}),
+        ...(s?.savingsGoals !== undefined ? { savingsGoals: s.savingsGoals } : {}),
         ...(s?.savingsGoal !== undefined ? { savingsGoal: s.savingsGoal } : {}),
         ...(s?.savingsGoalOn !== undefined ? { savingsGoalOn: s.savingsGoalOn } : {}),
       });
