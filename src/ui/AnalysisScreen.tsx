@@ -8,15 +8,17 @@ import { getLanguage, t, tn, type Key } from '../i18n';
 import type { BalanceCheck, Category, FxRate, Transaction } from '../data/types';
 import { listBalanceChecks, listCachedFx, listTransactions } from '../data/repository';
 import {
-  bucketEnd, buckets, canStepForward, change, chartRange, chartStep, cumulative, defaultPeriod, effectiveRange, expensesByCategory, inRange,
+  bucketEnd, buckets, type DateRange, canStepForward, change, chartRange, chartStep, cumulative, defaultPeriod, effectiveRange, expensesByCategory, inRange,
   OPEN_START, PERIOD_KINDS, periodBounds, previousRange, STEPS, stepPeriod, totals, type AnalysisPeriod, type Bucket, type Step, type Totals,
 } from '../domain/analysis';
 import { netWorthSeries, type NetWorth } from '../domain/balance';
 import { todayIso } from '../domain/clock';
 import { eurConverter } from '../domain/fx';
-import { formatMoney } from '../domain/money';
+import { goalStatus, habits, suggestGoal, type GoalStatus } from '../domain/goal';
+import { formatMoney, parseAmount, round2 } from '../domain/money';
 import { BarChart, firstIndex, LineChart, lastIndex, type ChartLine } from './AnalysisCharts';
-import { navigate, useApp } from './store';
+import { Sheet } from './Sheet';
+import { changeSettings, navigate, useApp } from './store';
 import { EMPTY_FILTERS, NONE, saveFilters, type TxFilters } from './txFilters';
 
 type Series = 'expense' | 'income' | 'balance' | 'invested';
@@ -46,12 +48,13 @@ function Delta(props: { cur: number; prev: number | undefined; upIsGood: boolean
 }
 
 export function AnalysisScreen() {
-  const { categories, accounts, dataVersion } = useApp();
+  const { categories, accounts, dataVersion, settings } = useApp();
   const [all, setAll] = useState<Transaction[] | null>(null);
   const [checks, setChecks] = useState<BalanceCheck[]>([]);
   const [fx, setFx] = useState<FxRate[]>([]);
   const [p, setP] = useState<AnalysisPeriod>(loadPeriod);
   const [open, setOpen] = useState<string | null>(null);
+  const [goalSheet, setGoalSheet] = useState(false);
   const lang = getLanguage();
   const money = (n: number) => formatMoney(n, 'EUR', lang);
   const day = (iso: string) => {
@@ -94,6 +97,19 @@ export function AnalysisScreen() {
     };
   }, [all, p, range?.from, range?.to, prevRange?.from, prevRange?.to, categories, today]);
   const step = chartStep(p);
+  // Meta: só em Ano ou Mês, e só quando está ligada (🎯).
+  const goal = settings?.savingsGoal ?? null;
+  const goalOn = !!settings?.savingsGoalOn && !!goal;
+  const goalKind = p.kind === 'year' || p.kind === 'month' ? p.kind : null;
+  const normal = useMemo(() => habits(all ?? [], categories, (range?.to ?? today).slice(0, 7)), [all, categories, range?.to, today]);
+  const goalNow = useMemo(
+    () =>
+      goalOn && goal && goalKind
+        ? goalStatus({ annual: goal, kind: goalKind, bounds: periodBounds(p) as DateRange, today, txs: all ?? [], categories, habits: normal })
+        : null,
+    [goalOn, goal, goalKind, p, today, all, categories, normal],
+  );
+  const toggleGoal = () => (goal ? void changeSettings({ savingsGoalOn: !settings?.savingsGoalOn }) : setGoalSheet(true));
   const netWorth = useMemo(
     () =>
       accounts.length
@@ -128,6 +144,9 @@ export function AnalysisScreen() {
             {t(`an.kind.${k}` as Key)}
           </button>
         ))}
+        <button type="button" class={'fchip an-goal-chip' + (goalOn ? ' on' : '')} aria-pressed={goalOn} onClick={toggleGoal}>
+          {t('an.goalChip')}
+        </button>
       </div>
       {(p.kind === 'year' || p.kind === 'month') && (
         <div class="an-step">
@@ -166,6 +185,10 @@ export function AnalysisScreen() {
           {data.fxPending > 0 && <p class="muted small-text">⏳ {tn('an.fxPending', data.fxPending)}</p>}
 
           <Kpis cur={data.totals} prev={data.prevTotals} money={money} lang={lang} />
+          {goalOn && !goalKind && <p class="muted small-text">{t('an.goalOnlyPeriods')}</p>}
+          {goalNow && (
+            <GoalCard status={goalNow} period={periodLabel()} median={normal.saving} months={normal.months} catById={catById} money={money} onEdit={() => setGoalSheet(true)} />
+          )}
 
           <section class="card">
             <h2>{t('an.byCategory')}</h2>
@@ -208,7 +231,7 @@ export function AnalysisScreen() {
           </section>
 
           <BarsCard {...ctx} hasInvestments={data.hasInvestments} />
-          <TrioCard {...ctx} />
+          <TrioCard {...ctx} goal={goalNow ? round2(goal! / 12) : null} />
           {netWorth && <NetWorthCard {...ctx} netWorth={netWorth} />}
 
           {data.hasInvestments && (
@@ -224,7 +247,90 @@ export function AnalysisScreen() {
           )}
         </>
       )}
+      {goalSheet && <GoalSheet current={goal} suggestion={suggestGoal(normal)} median={normal.saving} money={money} onClose={() => setGoalSheet(false)} />}
     </main>
+  );
+}
+
+/* ───────────── Meta de poupança ───────────── */
+
+/** Cartão da meta (só com 🎯 ligada): progresso, previsão, sinal e o que mais te afasta da meta. */
+function GoalCard(props: {
+  status: GoalStatus;
+  period: string;
+  median: number | null;
+  months: number;
+  catById: Map<string, Category>;
+  money: (n: number) => string;
+  onEdit: () => void;
+}) {
+  const { status: s, money } = props;
+  const pct = (v: number) => `${Math.max(0, Math.min(100, s.target > 0 ? (v / s.target) * 100 : 100))}%`;
+  const missing = round2(s.target - s.saved);
+  const o = s.offender;
+  const cat = o?.id ? props.catById.get(o.id) : undefined;
+  const name = o ? (cat ? `${cat.icon} ${cat.name}` : t('common.noCategory')) : '';
+  return (
+    <section class="card an-goal">
+      <div class="an-goal-row">
+        <span>🎯 {t('an.goalFor', { period: props.period })}: <b>{money(s.target)}</b></span>
+        <button class="icon-btn" aria-label={t('an.goalEdit')} onClick={props.onEdit}>✏️</button>
+      </div>
+      <div class="an-goal-bar" aria-hidden="true">
+        <i style={{ width: pct(s.saved) }} />
+        <s style={{ left: pct(s.forecast) }} />
+      </div>
+      <p class="an-goal-row small-text">
+        <span class={'an-sig ' + s.signal}>{t(`an.sig.${s.signal}` as Key)}</span>
+        <span class="muted">
+          · {t('an.goalForecast', { amount: money(s.forecast) })} · {missing > 0 ? t('an.goalMissing', { amount: money(missing) }) : t('an.goalDone')}
+        </span>
+      </p>
+      {o && (
+        <p class="small-text">
+          {o.pct === null
+            ? t('an.goalWhyNew', { name, amount: money(o.actual) })
+            : t('an.goalWhy', { name, amount: money(o.actual), normal: money(o.normal), pct: o.pct })}
+        </p>
+      )}
+      <p class="muted small-text">
+        {props.median !== null ? t('an.goalHow', { n: props.months, amount: money(props.median) }) : t('an.goalHowFew')}
+      </p>
+    </section>
+  );
+}
+
+/** Definir ou mudar a meta anual, com uma sugestão a partir do que costumas poupar. Guardar liga a meta. */
+function GoalSheet(props: { current: number | null; suggestion: number | null; median: number | null; money: (n: number) => string; onClose: () => void }) {
+  const [text, setText] = useState(props.current ? String(props.current) : '');
+  const [err, setErr] = useState(false);
+  const save = async () => {
+    const v = parseAmount(text);
+    if (v === null || v <= 0) return setErr(true);
+    await changeSettings({ savingsGoal: v, savingsGoalOn: true });
+    props.onClose();
+  };
+  return (
+    <Sheet title={t('an.goalSheet')} onClose={props.onClose}>
+      <div class="form">
+        <label>
+          {t('an.goalInput')}
+          <input type="text" inputMode="decimal" value={text} onInput={(e) => { setText(e.currentTarget.value); setErr(false); }} />
+        </label>
+        {err && <p class="error">{t('an.goalInvalid')}</p>}
+        {props.suggestion !== null && props.median !== null && (
+          <button type="button" class="btn an-goal-sug" onClick={() => setText(String(props.suggestion))}>
+            {t('an.goalSuggest', { amount: props.money(props.median), goal: props.money(props.suggestion) })}
+          </button>
+        )}
+        <div class="actions">
+          <button class="btn primary" onClick={() => void save()}>{t('common.save')}</button>
+          {props.current !== null && (
+            <button class="btn" onClick={() => void changeSettings({ savingsGoal: null, savingsGoalOn: false }).then(props.onClose)}>{t('an.goalRemove')}</button>
+          )}
+        </div>
+      </div>
+    </Sheet>
   );
 }
 
@@ -370,7 +476,8 @@ function BarsCard(props: ChartCtx & { hasInvestments: boolean }) {
 }
 
 /** Receitas, despesas e poupança (em dias, acumuladas). Ao arrastar, a legenda mostra os três valores. */
-function TrioCard(props: ChartCtx) {
+/** `goal`: meta mensal (1/12 da anual) para desenhar a linha da meta; null = meta desligada. */
+function TrioCard(props: ChartCtx & { goal: number | null }) {
   const pk = usePick(props, false);
   const { buckets: bs, step } = props;
   const head = <h2>{t('an.trio')}</h2>;
@@ -380,10 +487,17 @@ function TrioCard(props: ChartCtx) {
     const vals = step === 'day' ? cumulative(raw) : raw;
     return { key: l.key, cls: l.cls, label: t(`an.${l.key}` as Key), values: vals.map((v, i) => (bs[i].future ? null : v)) };
   });
+  const savings = lines[2].values;
+  const g = props.goal;
+  if (g !== null) {
+    // Em dias, a meta do mês vai crescendo até ao fim do mês; em meses, é a mesma em cada mês.
+    const values = bs.map((b, i) => (b.future ? null : step === 'day' ? round2((g * (i + 1)) / bs.length) : g));
+    lines.push({ key: 'goal', cls: 'ln-goal', label: t('an.goal'), values });
+  }
   return (
     <ChartCard
       head={head}
-      big={lines[2].values[pk.idx]}
+      big={savings[pk.idx]}
       caption={t(step === 'day' ? 'an.trioUntil' : 'an.trioIn', { date: pk.label(pk.idx, 'long') })}
       hint={step === 'day' ? t('an.hintTrioDay') : t('an.hintLines', { unit: pk.unit })}
       lang={props.lang}

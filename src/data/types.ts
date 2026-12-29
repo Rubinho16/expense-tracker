@@ -208,6 +208,10 @@ export interface Settings {
   lastManualAccountId?: string | null;
   /** O utilizador escondeu o convite para criar contas. */
   accountsIntroDismissed?: boolean;
+  /** Meta de poupança anual, em EUR (Análise). Ausente ou null = sem meta. */
+  savingsGoal?: number | null;
+  /** A meta está ligada (botão 🎯 na Análise). */
+  savingsGoalOn?: boolean;
 }
 
 /* ───────────── Rascunho de importação (não faz parte do backup) ───────────── */
