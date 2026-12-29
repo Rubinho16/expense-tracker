@@ -208,7 +208,9 @@ export interface Settings {
   lastManualAccountId?: string | null;
   /** O utilizador escondeu o convite para criar contas. */
   accountsIntroDismissed?: boolean;
-  /** Meta de poupança anual, em EUR (Análise). Ausente ou null = sem meta. */
+  /** Metas de poupança por ano, em EUR (Análise): { "2027": 7000 }. Pode-se definir já a do ano seguinte. */
+  savingsGoals?: Record<string, number>;
+  /** Antigo: uma só meta, da primeira versão (dezembro de 2026). Só é lido para passar a `savingsGoals`. */
   savingsGoal?: number | null;
   /** A meta está ligada (botão 🎯 na Análise). */
   savingsGoalOn?: boolean;

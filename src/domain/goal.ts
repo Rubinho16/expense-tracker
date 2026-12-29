@@ -3,9 +3,19 @@
  * o sinal (no bom caminho, à justa, fora do caminho), uma meta sugerida e a categoria que mais te afasta da meta.
  * Funções puras. Valores em EUR, a parte do utilizador (como o resto da Análise).
  */
-import type { Category, ISODate, Transaction } from '../data/types';
+import type { Category, ISODate, Settings, Transaction } from '../data/types';
 import { expensesByCategory, inRange, monthRange, shiftMonth, totals, type DateRange } from './analysis';
 import { round2 } from './money';
+
+/** A primeira versão tinha uma só meta, criada em dezembro de 2026: passa a ser a meta de 2026. */
+const LEGACY_GOAL_YEAR = '2026';
+
+/** Metas por ano (`{ "2027": 7000 }`), incluindo a meta única da primeira versão. */
+export function goalsOf(s: Pick<Settings, 'savingsGoals' | 'savingsGoal'> | null): Record<string, number> {
+  const goals = { ...(s?.savingsGoals ?? {}) };
+  if (s?.savingsGoal && !(LEGACY_GOAL_YEAR in goals)) goals[LEGACY_GOAL_YEAR] = s.savingsGoal;
+  return goals;
+}
 
 /** Meses completos usados para aprender o normal. */
 const HISTORY_MONTHS = 6;
