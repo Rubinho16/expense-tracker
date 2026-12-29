@@ -110,13 +110,13 @@ describe('outros', () => {
     expect(list.every((x) => x.updatedAt === T1.toISOString())).toBe(true);
   });
 
-  it('restaurar em "Substituir" mantém a última conta usada e o convite das contas escondido', async () => {
+  it('restaurar em "Substituir" mantém a última conta usada, o convite das contas escondido e a meta', async () => {
     const p = await createAccount({ name: 'P' });
-    await updateSettings({ lastManualAccountId: p.id, accountsIntroDismissed: true });
+    await updateSettings({ lastManualAccountId: p.id, accountsIntroDismissed: true, savingsGoal: 6000, savingsGoalOn: true });
     const data = await collectBackupData();
-    await updateSettings({ lastManualAccountId: null, accountsIntroDismissed: false });
+    await updateSettings({ lastManualAccountId: null, accountsIntroDismissed: false, savingsGoal: null, savingsGoalOn: false });
 
     await restoreBackup(data, 'replace');
-    expect(await getSettings()).toMatchObject({ lastManualAccountId: p.id, accountsIntroDismissed: true });
+    expect(await getSettings()).toMatchObject({ lastManualAccountId: p.id, accountsIntroDismissed: true, savingsGoal: 6000, savingsGoalOn: true });
   });
 });

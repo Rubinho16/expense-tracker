@@ -537,3 +537,19 @@ input[type='search'], input[type='date'] {
 .an-legend svg { display: inline-block; }
 .an-legend b { color: var(--text); font-variant-numeric: tabular-nums; }
 .an-nw-none { padding: 24px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+
+/* Meta de poupança (o sinal tem também emoji e texto: não depende só da cor) */
+.an-goal-chip { margin-left: auto; }
+.an-goal { display: flex; flex-direction: column; gap: 6px; }
+.an-goal p { margin: 0; }
+.an-goal-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.an-goal-bar { position: relative; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.an-goal-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--c-saving); }
+.an-goal-bar s { position: absolute; top: 0; bottom: 0; border-left: 2px dotted var(--text); }
+.an-sig { font-weight: 600; }
+.an-sig.ok { color: var(--success); }
+.an-sig.warn { color: #b45309; }
+.an-sig.bad { color: var(--danger); }
+@media (prefers-color-scheme: dark) { .an-sig.warn { color: #fbbf24; } }
+.an-goal-sug { width: 100%; min-height: 44px; height: auto; padding: 8px 12px; text-align: left; border-style: dashed; white-space: normal; }
+.an-ln.ln-goal { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 4; }
