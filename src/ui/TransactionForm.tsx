@@ -8,7 +8,8 @@ import {
   getTransaction,
   getTransferPartner,
   listTransactions,
-  restoreTransaction,
+  restoreFromTrash,
+  trashTransactions,
   unlinkTransfer,
   updateTransaction,
 } from '../data/repository';
@@ -161,9 +162,9 @@ export function TransactionForm(props: { editId?: string }) {
   const remove = async () => {
     if (!orig) return;
     const copy = orig;
-    await deleteTransaction(copy.id);
+    await trashTransactions([copy.id]);
     bumpData();
-    showToast(t('tx.deleted'), { label: t('common.undo'), run: () => void restoreTransaction(copy).then(bumpData) });
+    showToast(t('tx.deleted'), { label: t('common.undo'), run: () => void restoreFromTrash([copy.id]).then(bumpData) });
     navigate('/');
   };
 

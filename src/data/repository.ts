@@ -21,6 +21,7 @@ import {
   type Language,
   type Settings,
   type Transaction,
+  type TrashedTransaction,
   type TxType,
 } from './types';
 
@@ -162,6 +163,40 @@ async function unlinkPartners(gone: Transaction[], ts: string): Promise<Transact
   return partners;
 }
 
+/* ───────────── Caixote do lixo (apagadas da lista) ───────────── */
+
+/** Dias que uma transação apagada fica no caixote do lixo. */
+export const TRASH_DAYS = 60;
+
+/** Apaga da lista guardando no caixote do lixo (atómico). As outras pontas de transferências ficam desligadas. */
+export async function trashTransactions(ids: string[]): Promise<void> {
+  await db.transaction('rw', [db.transactions, db.trash], async () => {
+    const gone = (await db.transactions.bulkGet(ids)).filter((t): t is Transaction => !!t);
+    const ts = nowIso();
+    await db.transactions.bulkDelete(gone.map((t) => t.id));
+    await unlinkPartners(gone, ts);
+    await db.trash.bulkPut(gone.map((tx) => ({ id: tx.id, deletedAt: ts, tx })));
+  });
+}
+
+/** Repõe na lista (e tira do caixote). Usado pelo "Desfazer" e pelo botão Repor. */
+export async function restoreFromTrash(ids: string[]): Promise<void> {
+  await db.transaction('rw', [db.transactions, db.trash], async () => {
+    const items = (await db.trash.bulkGet(ids)).filter((x): x is TrashedTransaction => !!x);
+    await restoreTransactions(items.map((x) => x.tx));
+    await db.trash.bulkDelete(items.map((x) => x.id));
+  });
+}
+
+/** Apagadas, das mais recentes para as mais antigas. As que passaram de `TRASH_DAYS` são removidas de vez. */
+export async function listTrash(): Promise<TrashedTransaction[]> {
+  const limit = new Date(Date.parse(nowIso()) - TRASH_DAYS * 86_400_000).toISOString();
+  await db.trash.where('deletedAt').below(limit).delete();
+  return (await db.trash.toArray()).sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+}
+
+export const emptyTrash = () => db.trash.clear();
+
 /* ───────────── Transferências entre contas ───────────── */
 
 /**
@@ -225,8 +260,6 @@ export async function restoreTransactions(txs: Transaction[]): Promise<void> {
     await db.transactions.bulkPut(txs.map((t) => (t.transferPairId && (counts.get(t.transferPairId) ?? 0) < 2 ? { ...t, transferPairId: null } : t)));
   });
 }
-/** Repõe uma transação apagada (usado pelo "Desfazer"). */
-export const restoreTransaction = (tx: Transaction) => restoreTransactions([tx]);
 
 
 /* ───────────── Categorias ───────────── */

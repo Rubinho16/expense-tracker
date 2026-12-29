@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, tn, getLanguage } from '../i18n';
 import { TX_TYPES, usesCategory, type Account, type BalanceCheck, type Category, type ImportDraft, type Transaction, type TxType } from '../data/types';
 import {
-  categoryUsageCounts, deleteDraft, listBalanceChecks, updateAccount, deleteTransactions, getDraft, listRules, listTransactions, replaceRules, restoreTransactions,
+  categoryUsageCounts, deleteDraft, listBalanceChecks, updateAccount, trashTransactions, restoreFromTrash, getDraft, listRules, listTransactions, replaceRules, restoreTransactions,
   setTransactionsAccount, setTransactionsCategory, setTransactionsType,
 } from '../data/repository';
 import { learnFromEdits } from '../import/accept';
@@ -284,11 +284,12 @@ export function TransactionsScreen() {
 
   const deleteSelected = async () => {
     const removed = (all ?? []).filter((tx) => selIds.includes(tx.id));
-    await deleteTransactions(selIds);
+    const ids = removed.map((tx) => tx.id);
+    await trashTransactions(ids);
     bumpData();
     showToast(
       removed.length === 1 ? t('tx.deletedOne') : t('tx.deletedMany', { n: removed.length }),
-      { label: t('common.undo'), run: () => void restoreTransactions(removed).then(bumpData) },
+      { label: t('common.undo'), run: () => void restoreFromTrash(ids).then(bumpData) },
       8000,
     );
     exitSelecting();

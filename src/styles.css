@@ -580,3 +580,9 @@ input[type='search'], input[type='date'] {
 .pk-day.in { border-radius: 0; background: color-mix(in srgb, var(--primary) 15%, transparent); }
 .pk-day.on { background: var(--primary); color: var(--primary-text); font-weight: 700; }
 .pk-apply { width: 100%; margin-top: 12px; }
+
+/* Histórico */
+.hist-tabs { grid-template-columns: repeat(2, 1fr); margin-bottom: 8px; }
+.hist-row { gap: 8px; align-items: center; }
+button.hist-row { width: 100%; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.list li:last-child button.hist-row { border-bottom: 0; }

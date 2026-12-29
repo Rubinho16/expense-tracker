@@ -13,6 +13,7 @@ import { BatchesScreen } from './BatchesScreen';
 import { AccountsScreen } from './AccountsScreen';
 import { PairsScreen } from './PairsScreen';
 import { AnalysisScreen } from './AnalysisScreen';
+import { HistoryScreen } from './HistoryScreen';
 
 function Toast() {
   const { toast } = useApp();
@@ -54,6 +55,7 @@ export function App() {
   else if (route === '/batches') screen = <BatchesScreen />;
   else if (route === '/accounts') screen = <AccountsScreen />;
   else if (route === '/pairs') screen = <PairsScreen />;
+  else if (route === '/history') screen = <HistoryScreen />;
   else if (route === '/categories') screen = <CategoriesScreen />;
   else if (route === '/settings') screen = <SettingsScreen />;
   else if (inAnalysis) screen = <AnalysisScreen />;
