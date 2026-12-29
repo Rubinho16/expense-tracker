@@ -503,6 +503,7 @@ input[type='search'], input[type='date'] {
 @media (prefers-color-scheme: dark) { :root { --c-income: #56b4e9; --c-saving: #e08fc0; --bar-muted: #34405a; } }
 .an-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .an-head h2 { margin: 0; }
+.an-eye { margin-left: auto; min-width: 40px; min-height: 36px; }
 .an-pick { position: relative; display: inline-flex; align-items: center; }
 .an-pick select {
   appearance: none; -webkit-appearance: none; width: auto; min-height: 36px; margin: 0; padding: 0 22px 0 0;

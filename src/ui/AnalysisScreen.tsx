@@ -158,7 +158,7 @@ export function AnalysisScreen() {
           <strong class="an-step-lbl">{t('an.allLabel')}</strong>
         ) : (
           <button type="button" class="an-step-lbl" onClick={() => setPicker(p.kind as PickKind)}>
-            {p.kind === 'custom' ? (p.from && p.to ? `📅 ${shortDate(p.from, lang)} – ${shortDate(p.to, lang)}` : `📅 ${t('an.pickDates')}`) : periodLabel()} ▾
+            {p.kind === 'custom' ? (p.from && p.to ? `📅 ${shortDate(p.from, lang)} – ${shortDate(p.to, lang)}` : `📅 ${t('an.pickDates')}`) : periodLabel()}
           </button>
         )}
         {(p.kind === 'year' || p.kind === 'month') && (
@@ -526,11 +526,20 @@ function usePick(ctx: ChartCtx, keep: boolean, reset?: unknown) {
 }
 
 /** Cartão de um gráfico: título (ou ▾), número grande do ponto escolhido, data, gráfico e dica. */
-function ChartCard(props: { head: ComponentChildren; big?: number | null; caption?: string; hint?: string; lang: string; children: ComponentChildren }) {
+function ChartCard(props: {
+  head: ComponentChildren;
+  big?: number | null;
+  caption?: string;
+  hint?: string;
+  lang: string;
+  /** Valores escondidos (👁️): o número grande e a legenda passam a "•••••". */
+  hidden?: boolean;
+  children: ComponentChildren;
+}) {
   return (
     <section class="card">
       <div class="an-head">{props.head}</div>
-      {props.big != null && <p class="an-bignum"><BigMoney value={props.big} lang={props.lang} /></p>}
+      {props.big != null && <p class="an-bignum">{props.hidden ? HIDDEN : <BigMoney value={props.big} lang={props.lang} />}</p>}
       {props.caption && <p class="an-caption muted small-text">{props.caption}</p>}
       {props.children}
       {props.hint && <p class="muted small-text">{props.hint}</p>}
@@ -600,11 +609,32 @@ function TrioCard(props: ChartCtx & { goal: number | null }) {
   );
 }
 
+const HIDDEN = '•••••';
+const HIDE_KEY = 'nw-hidden';
+
+/** Esconder valores (👁️): fica guardado neste dispositivo. */
+function useHidden(): [boolean, () => void] {
+  const [hidden, setHidden] = useState(() => localStorage.getItem(HIDE_KEY) === '1');
+  const toggle = () => {
+    localStorage.setItem(HIDE_KEY, hidden ? '0' : '1');
+    setHidden(!hidden);
+  };
+  return [hidden, toggle];
+}
+
 /** Património: soma de todas as contas com saldo conferido (a parte do utilizador), no fim de cada ponto. */
 function NetWorthCard(props: ChartCtx & { netWorth: NetWorth }) {
   const pk = usePick(props, false);
+  const [hidden, toggleHidden] = useHidden();
   const { values: v, missing } = props.netWorth;
-  const head = <h2>{t('an.networth')}</h2>;
+  const head = (
+    <>
+      <h2>{t('an.networth')}</h2>
+      <button type="button" class="icon-btn an-eye" aria-pressed={hidden} aria-label={t(hidden ? 'an.showValues' : 'an.hideValues')} onClick={toggleHidden}>
+        {hidden ? '🙈' : '👁️'}
+      </button>
+    </>
+  );
   if (pk.last < 0) return emptyCard(head, props.lang);
   const toAccounts = () => navigate('/accounts');
   if (lastIndex(v) < 0) {
@@ -623,7 +653,12 @@ function NetWorthCard(props: ChartCtx & { netWorth: NetWorth }) {
     <ChartCard
       head={head}
       big={v[pk.idx]}
-      caption={v[pk.idx] === null ? t('an.nwBefore') : `${t('an.nwChange', { amount: (diff > 0 ? '+' : '') + props.money(diff), date: pk.label(first, 'mid') })} · ${pk.label(pk.idx, 'long')}`}
+      hidden={hidden}
+      caption={
+        v[pk.idx] === null
+          ? t('an.nwBefore')
+          : `${t('an.nwChange', { amount: hidden ? HIDDEN : (diff > 0 ? '+' : '') + props.money(diff), date: pk.label(first, 'mid') })} · ${pk.label(pk.idx, 'long')}`
+      }
       hint={t('an.nwHint', { unit: pk.unit, date: pk.label(first, 'long') })}
       lang={props.lang}
     >
