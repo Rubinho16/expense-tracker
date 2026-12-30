@@ -17,7 +17,6 @@ export const ptDesc = {
   'v.description': 'Descrição',
   'v.original': 'Original: {text}',
   'v.byRule': 'regra',
-  'v.renameSave': 'Guardar descrição',
   'v.renameRuleMany': 'Usar também nas outras {n} linhas iguais e nas próximas importações',
   'v.renameRuleNone': 'Usar também nas próximas importações (cria uma regra)',
   'v.renameRestore': 'Repor a descrição original',
