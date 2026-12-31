@@ -19,7 +19,6 @@ export const enDesc: Record<keyof typeof ptDesc, string> = {
   'v.description': 'Description',
   'v.original': 'Original: {text}',
   'v.byRule': 'rule',
-  'v.renameSave': 'Save description',
   'v.renameRuleMany': 'Also use it on the other {n} identical lines and in future imports',
   'v.renameRuleNone': 'Also use it in future imports (creates a rule)',
   'v.renameRestore': 'Restore the original description',

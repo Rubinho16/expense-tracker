@@ -173,20 +173,45 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
     }
   };
 
-  const closeEditor = () => {
+  /**
+   * A descrição escrita na ficha (se mudou). Com a caixa "aplicar às futuras" marcada, cria a regra
+   * e aplica-a às outras linhas iguais. Devolve o rascunho com a mudança (ou o mesmo, se nada mudou).
+   */
+  const withDescription = async (base: ImportDraft, row: DraftRow): Promise<ImportDraft> => {
+    const text = descText.trim();
+    if (row.isFee || !text || text === row.description) return base;
+    const original = csvDescription(row);
+    let ids = [row.id];
+    let ruleId: string | null = null;
+    if (asRule && text !== original) {
+      ruleId = (await upsertDescriptionRule(original, text)).id;
+      ids = [row.id, ...sameDescriptionRows(base, row).map((r) => r.id)];
+    }
+    return renameRows(base, ids, text, catRules, ruleId);
+  };
+
+  /** Fechar a ficha guarda a descrição escrita (não se perde). */
+  const closeEditor = async () => {
+    const row = editing?.length === 1 ? byId.get(editing[0]) : undefined;
     setEditing(null);
     if (pendingSimilar.current) setSimilar(pendingSimilar.current);
     pendingSimilar.current = null;
+    if (row) {
+      const next = await withDescription(draft, row);
+      if (next !== draft) setDraft(next);
+    }
   };
 
-  /** Valida uma linha e pergunta se quer validar também as semelhantes (mesmo comerciante). */
+  /** Valida uma linha (com a descrição escrita) e pergunta se quer validar também as semelhantes (mesmo comerciante). */
   const validateOne = async (id: string) => {
-    const row = byId.get(id);
-    if (!row) return;
+    const row0 = byId.get(id);
+    if (!row0) return;
     pendingSimilar.current = null;
     setEditing(null);
-    const sim = similarToValidate(draft, row);
-    const ok = await validate([id]);
+    const base = await withDescription(draft, row0);
+    const row = base.rows.find((r) => r.id === id) ?? row0;
+    const sim = similarToValidate(base, row);
+    const ok = await validate([id], base);
     if (ok && sim.length) setSimValidate({ ids: sim.map((r) => r.id), row });
   };
 
@@ -196,21 +221,6 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
     setAsRule(false);
     pendingSimilar.current = null;
     setEditing(ids);
-  };
-
-  /** Muda a descrição da linha e, se pedido, cria a regra e aplica-a às outras linhas iguais. */
-  const saveDescription = async (row: DraftRow) => {
-    const text = descText.trim();
-    if (!text) return;
-    const original = csvDescription(row);
-    let ids = [row.id];
-    let ruleId: string | null = null;
-    if (asRule && text !== original) {
-      ruleId = (await upsertDescriptionRule(original, text)).id;
-      ids = [row.id, ...sameDescriptionRows(draft, row).map((r) => r.id)];
-    }
-    setDraft(renameRows(draft, ids, text, catRules, ruleId));
-    setEditing(null);
   };
 
   /** Passa as linhas (já classificadas) para a lista geral. As restantes ficam aqui em stand-by. */
@@ -637,15 +647,8 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                   </label>
                 )}
                 {single.originalDescription && <p class="muted small-text">{t('v.original', { text: single.originalDescription })}</p>}
-                <div class="seg">
-                  <button
-                    class="btn small primary"
-                    disabled={!descText.trim() || descText.trim() === single.description}
-                    onClick={() => void saveDescription(single)}
-                  >
-                    {t('v.renameSave')}
-                  </button>
-                  {single.originalDescription && (
+                {single.originalDescription && (
+                  <div class="seg">
                     <button
                       class="btn small"
                       onClick={() => {
@@ -655,8 +658,8 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                     >
                       {t('v.renameRestore')}
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             )}
             <div>
