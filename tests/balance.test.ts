@@ -131,3 +131,25 @@ describe('conferências guardadas (repositório)', () => {
     expect(await listBalanceChecks(a.id)).toHaveLength(1);
   });
 });
+
+describe('transferências entre contas no saldo', () => {
+  const b = { id: 'b', currency: 'EUR' } as Pick<Account, 'id' | 'currency'>;
+  const checkB = (date: string, balance: number): BalanceCheck => ({ ...check(date, balance), accountId: 'b' });
+  it('10 € de A para B (só com a ponta de A registada) entram em B', () => {
+    const t = tx({ type: 'transfer', amount: -10, counterAccountId: 'b', date: '2026-12-03' });
+    const r = reconcile(b, [checkB('2026-12-01', 100), checkB('2026-12-05', 110)], [t]);
+    expect(r[1]).toMatchObject({ calculated: 110, difference: 0, status: 'ok' });
+    expect(currentBalance(b, [checkB('2026-12-01', 100)], [t])?.balance).toBe(110);
+  });
+  it('uma transferência ligada (as duas pontas registadas) não conta duas vezes', () => {
+    const out = tx({ type: 'transfer', amount: -10, counterAccountId: 'b', transferPairId: 'p1', date: '2026-12-03' });
+    const inn = tx({ type: 'transfer', amount: 10, accountId: 'b', counterAccountId: 'a', transferPairId: 'p1', date: '2026-12-03' });
+    const r = reconcile(b, [checkB('2026-12-01', 100), checkB('2026-12-05', 110)], [out, inn]);
+    expect(r[1]).toMatchObject({ calculated: 110, status: 'ok' });
+  });
+  it('a conta de origem continua a descontar', () => {
+    const t = tx({ type: 'transfer', amount: -10, counterAccountId: 'b', date: '2026-12-03' });
+    const r = reconcile(acc, [check('2026-12-01', 50), check('2026-12-05', 40)], [t]);
+    expect(r[1]).toMatchObject({ calculated: 40, status: 'ok' });
+  });
+});
