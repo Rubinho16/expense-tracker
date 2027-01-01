@@ -44,7 +44,7 @@ const sum = (txs: Transaction[]) => round2(txs.reduce((s, t) => s + t.amount, 0)
 
 /** Todas as conferências de uma conta, por ordem cronológica, com o calculado e a diferença. */
 export function reconcile(account: Pick<Account, 'id' | 'currency'>, checks: BalanceCheck[], txs: Transaction[]): CheckResult[] {
-  const mine = inAccount(account, txs);
+  const mine = accountLegs(account, txs);
   const ordered = checks.filter((c) => c.accountId === account.id).sort(byCheckOrder);
   return ordered.map((check, k) => {
     if (k === 0) return { check, calculated: null, difference: null, status: 'start', txs: [] };
@@ -60,7 +60,7 @@ export function reconcile(account: Pick<Account, 'id' | 'currency'>, checks: Bal
 export function currentBalance(account: Pick<Account, 'id' | 'currency'>, checks: BalanceCheck[], txs: Transaction[]): { balance: number; since: BalanceCheck; txs: Transaction[] } | null {
   const last = checks.filter((c) => c.accountId === account.id).sort(byCheckOrder).at(-1);
   if (!last) return null;
-  const after = inAccount(account, txs).filter((t) => !isCovered(t, last));
+  const after = accountLegs(account, txs).filter((t) => !isCovered(t, last));
   return { balance: round2(last.balance + sum(after)), since: last, txs: after };
 }
 
@@ -105,12 +105,15 @@ export function parseBalance(input: string, parseAmount: (s: string) => number |
 /* ───────────── Património (net worth) ───────────── */
 
 /**
- * Movimentos de uma conta para o património: os dela, mais os investimentos feitos a partir de outras contas
- * com esta como corretora (sinal trocado: o que sai da conta de origem entra aqui). Na moeda da conta.
+ * Movimentos de uma conta: os dela, mais os que vêm de outras contas com esta como "outra conta" e que só têm
+ * uma ponta registada: investimentos (esta é a corretora) e transferências não ligadas (sem `transferPairId`).
+ * Sinal trocado: o que sai da conta de origem entra aqui. Na moeda da conta. Uma transferência ligada já tem
+ * as duas pontas, por isso não se repete.
  */
 export function accountLegs(account: Pick<Account, 'id' | 'currency'>, txs: Transaction[]): Transaction[] {
+  const oneLeg = (t: Transaction) => t.type === 'investment' || (t.type === 'transfer' && !t.transferPairId);
   const mirrored = txs
-    .filter((t) => t.type === 'investment' && t.counterAccountId === account.id && t.accountId !== account.id && t.currency === account.currency)
+    .filter((t) => oneLeg(t) && t.counterAccountId === account.id && t.accountId !== account.id && t.currency === account.currency)
     .map((t) => ({ ...t, accountId: account.id, amount: -t.amount, amountBase: -t.amountBase }));
   return [...inAccount(account, txs), ...mirrored];
 }

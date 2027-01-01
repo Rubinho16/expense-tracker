@@ -75,6 +75,9 @@ export const setType = (d: ImportDraft, ids: string[], type: TxType): ImportDraf
   }));
 
 export const setIncluded = (d: ImportDraft, ids: string[], included: boolean): ImportDraft => map(d, ids, (r) => ({ ...r, included }));
+/** A outra conta de uma transferência ou a corretora de um investimento (null = nenhuma). */
+export const setCounterAccount = (d: ImportDraft, ids: string[], accountId: string | null): ImportDraft =>
+  map(d, ids, (r) => ({ ...r, counterAccountId: accountId }));
 
 /** Outras linhas incluídas do mesmo comerciante com uma categoria diferente. */
 export const similarRows = (d: ImportDraft, row: DraftRow): DraftRow[] =>

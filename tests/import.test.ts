@@ -7,7 +7,7 @@ import { decodeCsv, detectFormat, findProfile, parseNumber, parseRows, readTable
 import { detectDateFormat, parseDateTime } from '../src/import/dates';
 import { buildDraft } from '../src/import/draft';
 import { closeDraft, commitRows, learnFromEdit, learnFromEdits } from '../src/import/accept';
-import { answerDups, dupRows, setCategory, setIncluded, setType, stats, filterRows, needsCategory, similarRows } from '../src/import/draftOps';
+import { answerDups, dupRows, setCategory, setIncluded, setType, stats, filterRows, needsCategory, similarRows, setCounterAccount } from '../src/import/draftOps';
 const notDups = (d: ImportDraft) => answerDups(d, Object.fromEntries(dupRows(d).map((r) => [r.id, false])));
 import { resetDbForTests, db } from '../src/data/db';
 import { createCategory, deleteDraft, getDraft, listRules, listTransactions, saveDraft, addTransaction } from '../src/data/repository';
@@ -472,5 +472,13 @@ describe('aprendizagem em lote (mudar categoria de várias)', () => {
     const a = await createCategory({ name: 'A' });
     await learnFromEdits([{ merchant: null, categoryId: a.id, type: 'expense' }]);
     expect(await listRules()).toEqual([]);
+  });
+});
+
+describe('outra conta na validação', () => {
+  it('setCounterAccount muda só as linhas pedidas', () => {
+    const d = { rows: [{ id: 'r1', counterAccountId: null }, { id: 'r2', counterAccountId: null }] } as unknown as ImportDraft;
+    const next = setCounterAccount(d, ['r1'], 'acc-b');
+    expect(next.rows.map((r) => r.counterAccountId)).toEqual(['acc-b', null]);
   });
 });

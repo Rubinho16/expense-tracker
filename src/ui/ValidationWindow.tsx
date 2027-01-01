@@ -8,7 +8,7 @@ import { formatMoney } from '../domain/money';
 import { closeDraft, commitRows, isValidatable } from '../import/accept';
 import {
   acceptPairs, answerDups, answerIncoming, copyClassification, dupRows, dupSuggestion, similarToValidate, applyTypeMapping, dismissPairs, pairSuggestions, csvDescription, incomingRows, incomingSuggestion, effectiveLevel, filterRows, guessKind, missingCategories, unknownTypes, type FileKind, needsCategory, renameRows, resolveFileCategories, sameDescriptionRows, setCategory,
-  setIncluded, setType, similarRows, stats,
+  setCounterAccount, setIncluded, setType, similarRows, stats,
   type Filter,
 } from '../import/draftOps';
 import { bumpData, refreshCategories, showToast, useApp } from './store';
@@ -19,6 +19,7 @@ import { myAmount, myBase, shareOf } from '../domain/share';
 import { reasonText } from './reason';
 import { buildDescIndex, suggestDescriptions, type DescEntry } from '../domain/descSuggest';
 import { Sheet } from './Sheet';
+import { AccountPicker } from './AccountPicker';
 
 const LEVEL_ICON = { high: '✅', medium: '🟡', low: '🔴' } as const;
 
@@ -680,6 +681,18 @@ export function ValidationWindow(props: { initial: ImportDraft; onFinished: () =
                 ))}
               </div>
             </div>
+            {single && (single.type === 'transfer' || single.type === 'investment') && !single.pairWith && accounts.length > 1 && (
+              <div class="counter-box">
+                <div class="label">{single.type === 'investment' ? t('counter.broker') : t('counter.other')}</div>
+                <AccountPicker
+                  accounts={accounts
+                    .filter((a) => a.id !== draft.accountId)
+                    .sort((a, b) => Number(b.isInvestment && single.type === 'investment') - Number(a.isInvestment && single.type === 'investment'))}
+                  value={single.counterAccountId ?? null}
+                  onChange={(id) => setDraft(setCounterAccount(draft, [single.id], id))}
+                />
+              </div>
+            )}
             <div>
               <div class="label">{t('v.category')}</div>
               <CategoryChips
